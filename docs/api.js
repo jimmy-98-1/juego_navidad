@@ -1,7 +1,8 @@
 const origin = 'https://mimzzbpzdfstqkzbglff.supabase.co';
 const publishableKey = 'sb_publishable_58WBKV40pbtLt5J5obYFFA_nFMbcPt-';
 const sessionKey = 'juego-navidad-presenter';
-const presenterAlias = { name: 'jimmy', authId: 'jimmy-juego-navidad@example.com' };
+const presenterName = 'jimmy';
+const presenterLogin = '/functions/v1/navidad-presenter-login';
 const errorMessages = {
   ROOM_CLOSED: 'Esta sala está cerrada.',
   ROOM_NOT_FOUND: 'No se ha encontrado esa sala.',
@@ -33,7 +34,7 @@ async function request(path, data, accessToken) {
   if (response.ok) return body;
   if (Object.hasOwn(errorMessages, body?.message)) throw failure(body.message);
   if (response.status === 429) throw failure('RATE_LIMITED', 'Espera un momento antes de volver a intentarlo.');
-  if (path === '/auth/v1/token?grant_type=password' && [400, 401, 403].includes(response.status)) {
+  if (path === presenterLogin && [400, 401, 403].includes(response.status)) {
     throw failure('INVALID_LOGIN', 'Revisa el nombre y la contraseña.');
   }
   if (response.status === 401) throw failure('SESSION_EXPIRED', 'Vuelve a iniciar sesión.');
@@ -104,11 +105,11 @@ export async function api(action, input = {}) {
       return compatibleRpc('navidad_live_tv', data, 'navidad_tv_state', data);
     }
     case 'admin/login': {
-      if (typeof input.name !== 'string' || input.name.trim().toLowerCase() !== presenterAlias.name || !input.password) {
+      if (typeof input.name !== 'string' || input.name.trim().toLowerCase() !== presenterName || !input.password) {
         throw failure('INVALID_LOGIN', 'Revisa el nombre y la contraseña.');
       }
-      const auth = await request('/auth/v1/token?grant_type=password', {
-        email: presenterAlias.authId, password: input.password
+      const auth = await request(presenterLogin, {
+        name: input.name.trim(), password: input.password
       });
       const games = await compatibleRpc('navidad_live_rooms', {}, 'navidad_admin_games', {}, auth.access_token);
       sessionStorage.setItem(sessionKey, JSON.stringify({

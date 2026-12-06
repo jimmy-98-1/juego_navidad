@@ -1,5 +1,5 @@
 import { roomQr } from './qr.js';
-import { api } from './api.js?v=partida1';
+import { api } from './api.js?v=presentador2';
 
 const root = document.querySelector('#app');
 const params = new URLSearchParams(location.search);

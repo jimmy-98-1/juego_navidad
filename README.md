@@ -5,7 +5,7 @@ Concurso familiar con GitHub Pages para la interfaz y Supabase para las salas y 
 ## Publicar en GitHub Pages
 
 1. En **Settings → Pages**, elige **Deploy from a branch** y selecciona `main` y `/docs`. La dirección es `https://jimmy-98-1.github.io/juego_navidad/`.
-2. En Supabase, aplica la migración `20261205000500_public_lobby.sql` después del esquema de salas ya instalado. En **Authentication → Users**, crea y confirma la cuenta con el identificador técnico `jimmy-juego-navidad@example.com` y la contraseña que elija el presentador. Copia el UUID de esa cuenta y habilítala en el SQL Editor.
+2. Usa la cuenta existente de Supabase Auth del presentador. Registra su UUID en `concurso.administrators` si todavía no figura. La función `navidad-presenter-login` vincula **Jimmy** con el correo y UUID de esa cuenta mediante la configuración del servidor. Para otro despliegue, define `NAVIDAD_PRESENTER_UID` y `NAVIDAD_PRESENTER_EMAIL` en los secretos de la función. El correo personal queda fuera del repositorio y de la interfaz.
 
    ```sql
    insert into concurso.administrators (user_id)
