@@ -17,6 +17,11 @@ const errorMessages = {
   INVALID_QUESTION: 'Revisa la categoría, el enunciado, las cuatro opciones y la respuesta correcta.',
   INVALID_ACTION: 'Esa acción no está disponible en este momento.',
   ANSWER_CLOSED: 'Esta pregunta ya está cerrada.',
+  ANSWER_LOCKED: 'Tu primera respuesta ya está guardada.',
+  AVATAR_TAKEN: 'Alguien acaba de elegir ese avatar. Escoge otro.',
+  ROOM_NOT_PUBLISHED: 'Esta sala todavía está en borrador.',
+  INVALID_MEDIA: 'El archivo no pertenece a esta sala o su formato no es compatible.',
+  INVALID_SETTINGS: 'Revisa los tiempos y el título de la partida.',
   INVALID_ANSWER: 'Elige una de las cuatro letras.'
 };
 
@@ -80,13 +85,51 @@ function presenterToken() {
   return session.token;
 }
 
+const mediaTypes = {
+  'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'image/avif': 'avif',
+  'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/ogg': 'ogg', 'audio/wav': 'wav', 'audio/x-wav': 'wav',
+  'audio/webm': 'webm', 'audio/aac': 'aac'
+};
+
+function storagePath(path) {
+  return path.split('/').map(encodeURIComponent).join('/');
+}
+
+function playerMediaLink(path) {
+  if (!path) return null;
+  const resolved = new URL(path.startsWith('/object/') ? '/storage/v1' + path : path, origin);
+  if (resolved.origin !== origin || !resolved.pathname.startsWith('/storage/v1/object/sign/navidad-media/')) {
+    throw failure('INVALID_MEDIA');
+  }
+  return resolved.href;
+}
+
+async function uploadMedia(code, file, kind) {
+  if (!mediaTypes[file?.type] || !file.type.startsWith(kind + '/') || !file.size || file.size > 25 * 1024 * 1024) {
+    throw failure('INVALID_MEDIA', 'Escoge un archivo compatible de hasta 25 MB.');
+  }
+  const token = presenterToken();
+  const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+  const path = payload.sub + '/' + roomCode(code) + '/' + crypto.randomUUID() + '.' + mediaTypes[file.type];
+  const response = await fetch(origin + '/storage/v1/object/navidad-media/' + storagePath(path), {
+    method: 'POST', headers: { apikey: publishableKey, Authorization: 'Bearer ' + token, 'Content-Type': file.type },
+    body: file, signal: AbortSignal.timeout(90000)
+  });
+  if (response.status === 401) throw failure('SESSION_EXPIRED', 'Vuelve a iniciar sesión.');
+  if (!response.ok) throw failure('INVALID_MEDIA', 'No se pudo subir el archivo. Comprueba el formato y el acceso a la sala.');
+  return path;
+}
+
 export async function api(action, input = {}) {
   switch (action) {
     case 'lobby':
       return rpc('navidad_public_lobby');
+    case 'avatars':
+      return rpc('navidad_available_avatars', { room_code: roomCode(input.code) });
     case 'player':
     case 'join':
     case 'ready':
+    case 'tie-answer':
     case 'answer': {
       const code = roomCode(input.code);
       const data = { room_code: code, player_key: playerToken(code) };
@@ -94,7 +137,7 @@ export async function api(action, input = {}) {
         await rpc('navidad_join', { ...data, display_name: input.name, avatar_choice: input.avatar });
         return api('player', { code });
       }
-      const live = { ...data, operation: action === 'player' ? 'state' : action, ready_value: input.ready ?? null,
+      const live = { ...data, operation: action === 'player' ? 'state' : action.replace('-', '_'), ready_value: input.ready ?? null,
         answer_choice: input.choice ?? null, question_key: input.questionId ?? null };
       return action === 'player'
         ? compatibleRpc('navidad_live_player', live, 'navidad_player_state', data)
@@ -103,6 +146,10 @@ export async function api(action, input = {}) {
     case 'tv': {
       const data = { room_code: roomCode(input.code), screen_key: input.token };
       return compatibleRpc('navidad_live_tv', data, 'navidad_tv_state', data);
+    }
+    case 'tv/media': {
+      const links = await request('/functions/v1/navidad-tv-media', { code: roomCode(input.code), token: input.token });
+      return { image: playerMediaLink(links.image), audio: playerMediaLink(links.audio) };
     }
     case 'admin/login': {
       if (typeof input.name !== 'string' || input.name.trim().toLowerCase() !== presenterName || !input.password) {
@@ -123,6 +170,13 @@ export async function api(action, input = {}) {
       return rpc('navidad_game_control', {
         room_code: roomCode(input.code), operation: input.operation, question_data: input.question ?? null
       }, presenterToken());
+    case 'admin/upload':
+      return uploadMedia(input.code, input.file, input.kind);
+    case 'admin/media-preview': {
+      const path = '/storage/v1/object/sign/navidad-media/' + storagePath(input.path);
+      const data = await request(path, { expiresIn: 120 }, presenterToken());
+      return playerMediaLink(data.signedURL ?? data.signedUrl);
+    }
     case 'admin/create':
       return rpc('navidad_create_game', {}, presenterToken());
     case 'admin/logout':

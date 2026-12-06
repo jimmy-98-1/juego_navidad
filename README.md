@@ -13,7 +13,7 @@ Concurso familiar con GitHub Pages para la interfaz y Supabase para las salas y 
    on conflict do nothing;
    ```
 
-3. Abre el panel del presentador desde la portada e inicia sesión con el nombre **Jimmy** y la contraseña. Al crear la sala, la portada muestra el QR. Los invitados pueden entrar por QR o código.
+3. Abre el panel del presentador e inicia sesión con el nombre **Jimmy** y la contraseña. Crea y configura una sala. Al publicarla, la portada muestra su QR. También puedes compartir el QR o enlace de esa sala desde **Control de partida**.
 
 ## Rutas del juego
 
@@ -35,9 +35,10 @@ Consulta la documentación de Supabase sobre [claves públicas y privadas](https
 - `test/supabase.sql` comprueba permisos, persistencia, duplicados, acceso a sala cerrada y reconexión directamente en Supabase. Requiere las migraciones y un presentador registrado. La prueba revierte sus cambios.
 - Para la prueba entre dispositivos, usa una ventana nueva o un móvil distinto por participante. Varias pestañas en el mismo navegador comparten la sesión.
 
-## Pendientes por fase
+## Preparar y presentar la partida
 
-- **Partida en directo.** Aplica `20261205000600_live_game.sql` después de la migración de la sala pública. Abre **Control de partida** para preparar las preguntas o cárgala con cuatro preguntas de prueba. En cada móvil responde a **¿Estás listo?**. Cuando todos estén conectados y hayan pulsado **Sí**, el presentador puede empezar.
-- **Prueba y concurso.** La prueba usa cuatro preguntas de cultura general, con puntos 100, 75, 50 y 25. Para el concurso se necesitan las 40 preguntas. Cada categoría reparte 675 puntos. Se puede guardar un borrador de texto y publicar la pregunta cuando esté completa.
-- **Sincronización.** La TV, los móviles y el panel consultan el estado de Supabase periódicamente. El reloj, los plazos, la puntuación y los cambios de fase son responsabilidad de Postgres. Para que la cuenta atrás se oiga, pulsa **Activar sonido en esta TV** en ese navegador.
-- **Pendientes.** Integrar Realtime, subir fotos y audio privados, implementar la selección y ejecución de desempates, y acordar reglas de saltos, correcciones y edición en directo. En el concurso oficial, un empate al cerrar una categoría deja la partida en espera del desempate.
+- **Preguntas.** El editor tiene diez posiciones por categoría de cultura general, familia, memoria visual y música ecuatoriana. Cada posición admite cuatro respuestas, la correcta y un tiempo de respuesta. Guarda cada pregunta y márcala como lista para incluirla. Para probar con otra sala, puedes cargar cuatro preguntas de ejemplo.
+- **Fotos y audio.** Las preguntas admiten fotos y clips privados de hasta 25 MiB por archivo. Configura los segundos de observación antes de que aparezcan las respuestas y el segundo de inicio y la duración del clip. En la TV, pulsa **Activar sonido en esta TV**.
+- **Sala.** Publica la sala cuando esté lista. Pueden entrar hasta doce personas, cada una con un avatar distinto. Cuando todos estén conectados y hayan pulsado **Sí**, el presentador puede empezar. Cada jugador fija su respuesta con la primera pulsación registrada.
+- **Clasificación y desempates.** La TV muestra los resultados y la clasificación, con podios por categoría y al final. Cuando una categoría acaba en empate, el presentador elige un minijuego por grupo. Si persiste el empate, el juego lanza automáticamente un duelo relámpago.
+- **Backend.** Aplica las migraciones de `supabase/migrations` en orden en una instalación nueva. Despliega `navidad-tv-media` con su verificación de clave de TV y ajusta el origen de GitHub Pages si cambia el alojamiento. Esta función accede a los archivos privados de la pregunta activa mediante enlaces temporales.

@@ -1,17 +1,19 @@
 import { roomQr } from './qr.js';
-import { api } from './api.js?v=presentador2';
+import { api } from './api.js?v=fiesta1';
 
 const root = document.querySelector('#app');
 const params = new URLSearchParams(location.search);
 const base = new URL('./', location.href).href;
 const letters = ['A', 'B', 'C', 'D'];
 const categories = ['Cultura general', '¿Cuánto conoces a tu familia?', 'Memoria visual y fotos familiares', 'Música ecuatoriana'];
-const phaseLabels = { lobby: 'Sala de espera', countdown: 'Cuenta atrás', question_open: 'Pregunta abierta',
+const phaseLabels = { lobby: 'Sala de espera', countdown: 'Cuenta atrás', observation: 'Observa la imagen', question_open: 'Pregunta abierta',
   reveal: 'Resultado', ranking: 'Clasificación', category_podium: 'Podio de categoría',
-  final_podium: 'Clasificación final', paused: 'Partida en pausa', tie_pending: 'Desempate pendiente' };
+  final_podium: 'Clasificación final', paused: 'Partida en pausa', tie_pending: 'Desempate pendiente',
+  tie_observation: 'Memoriza los objetos', tie_open: 'Desempate', tie_duel: 'Duelo relámpago', tie_result: 'Resultado del desempate' };
 const avatars = {
-  reno: ['🦌', 'Reno'], estrella: ['⭐', 'Estrella'], regalo: ['🎁', 'Regalo'],
-  nieve: ['⛄', 'Muñeco de nieve'], arbol: ['🎄', 'Árbol'], campana: ['🔔', 'Campana']
+  duende: 'Duende', santa: 'Papá Noel', galleta: 'Galleta de jengibre', reno: 'Reno',
+  nieve: 'Muñeco de nieve', abuela: 'Abuela Noel', pinguino: 'Pingüino', cascanueces: 'Cascanueces',
+  petirrojo: 'Petirrojo', arbol: 'Árbol de Navidad', oso: 'Oso polar', regalo: 'Regalo'
 };
 let stopWatching = () => {};
 
@@ -115,7 +117,10 @@ function watch(read, update, error, delay) {
 }
 
 function emoji(avatar) {
-  const [icon, label] = avatars[avatar] ?? ['✦', 'Avatar'];
+  if (Object.hasOwn(avatars, avatar)) {
+    return el('span', { class: 'avatar portrait portrait-' + avatar, role: 'img', 'aria-label': avatars[avatar] });
+  }
+  const [icon, label] = avatar === 'estrella' ? ['⭐', 'Estrella'] : avatar === 'campana' ? ['🔔', 'Campana'] : ['✦', 'Avatar'];
   return el('span', { class: 'avatar', role: 'img', 'aria-label': label }, icon);
 }
 
@@ -181,7 +186,7 @@ function joined(code, player) {
   }
   function update(state) {
     status.textContent = '';
-    const key = JSON.stringify([state.phase, state.ready, state.questionId, state.selected]);
+    const key = JSON.stringify([state.phase, state.ready, state.questionId, state.tieRoundId, state.tieEligible, state.selected]);
     if (snapshot !== key) {
       snapshot = key;
       answerButtons = [];
@@ -198,19 +203,24 @@ function joined(code, player) {
             p(state.ready ? 'Ya estás listo. Esperando al presentador.' : 'Pulsa Sí cuando estés listo.'));
         }
       } else {
-        if (state.phase === 'countdown' || state.phase === 'question_open') {
+        const tieOpen = ['tie_open', 'tie_duel'].includes(state.phase);
+        const answering = state.phase === 'question_open' || (tieOpen && state.tieEligible);
+        if (state.phase === 'countdown' || answering) {
+          if (tieOpen) body.append(el('h2', {}, phaseLabels[state.phase]), p('Mira las opciones en la televisión.'));
           answerButtons = letters.map(letter => {
-            const control = button(letter, () => send('answer', { choice: letter, questionId: state.questionId }),
+            const control = button(letter, () => send(tieOpen ? 'tie-answer' : 'answer',
+              { choice: letter, questionId: tieOpen ? state.tieRoundId : state.questionId }),
               'answer answer-' + letter.toLowerCase());
             control.setAttribute('aria-label', 'Respuesta ' + letter);
             control.setAttribute('aria-pressed', String(state.selected === letter));
-            control.disabled = state.phase !== 'question_open' || state.remainingMs <= 0;
+            control.disabled = !answering || state.remainingMs <= 0 || Boolean(state.selected);
             return control;
           });
           body.append(el('div', { class: 'answer-grid' }, ...answerButtons));
-          if (state.selected) body.append(p('Has elegido ' + state.selected + '. Puedes cambiarla mientras quede tiempo.'));
+          if (state.selected) body.append(p('Respuesta ' + state.selected + ' guardada.'));
         } else {
-          body.append(p(phaseLabels[state.phase] ?? 'Esperando al presentador.'));
+          body.append(p(tieOpen ? 'Se está jugando un desempate. Espera a la próxima ronda.' :
+            phaseLabels[state.phase] ?? 'Esperando al presentador.'));
         }
       }
     }
@@ -228,24 +238,39 @@ function joinForm(code) {
   const name = field('Tu nombre', {
     name: 'alias', required: '', minlength: '2', maxlength: '24', autocomplete: 'nickname'
   });
-  const options = Object.entries(avatars).map(([key, [, label]]) =>
-    el('label', { class: 'avatar-option' },
-      el('input', { type: 'radio', name: 'avatar', value: key, required: '' }),
-      el('span', { class: 'avatar-choice' }, emoji(key), el('span', {}, label))));
+  const options = Object.entries(avatars).map(([key, label]) => {
+    const input = el('input', { type: 'radio', name: 'avatar', value: key, required: '' });
+    const badge = el('small', { class: 'avatar-availability' });
+    const node = el('label', { class: 'avatar-option' }, input,
+      el('span', { class: 'avatar-choice' }, emoji(key), el('span', {}, label), badge));
+    return { key, input, badge, node };
+  });
   const status = notification();
   const submit = el('button', { class: 'primary' }, 'Entrar en la sala');
   const form = el('form', {}, name.label,
-    el('fieldset', {}, el('legend', {}, 'Escoge tu avatar'), el('div', { class: 'avatars' }, ...options)),
+    el('fieldset', {}, el('legend', {}, 'Escoge tu avatar'), el('div', { class: 'avatars' }, ...options.map(option => option.node))),
     submit, status);
   form.addEventListener('submit', async event => {
     event.preventDefault();
     submit.disabled = true;
     const data = new FormData(form);
     try { joined(code, await api('join', { code, name: data.get('alias'), avatar: data.get('avatar') })); }
-    catch (error) { status.textContent = explain(error); }
+    catch (error) { status.textContent = explain(error); if (error.code === 'AVATAR_TAKEN') refresh(); }
     finally { submit.disabled = false; }
   });
   show(panel('Únete al concurso', p('Sala ' + code, { class: 'code-label' }), form, link('Cambiar código', page())));
+  function showAvailability(taken) {
+    for (const option of options) {
+      const reserved = taken.includes(option.key);
+      if (reserved && option.input.checked) option.input.checked = false;
+      option.input.disabled = reserved;
+      option.badge.textContent = reserved ? 'Ocupado' : '';
+    }
+  }
+  const read = () => api('avatars', { code });
+  const refresh = () => read().then(showAvailability, () => {});
+  refresh();
+  watch(read, showAvailability, () => {}, 2500);
 }
 
 async function playerScreen() {
@@ -301,6 +326,7 @@ async function tvScreen() {
   }
   const message = notification();
   const body = el('div');
+  const heading = el('h1', {}, 'Bienvenido al Gran Concurso de Navidad');
   const clockLabel = p('', { class: 'live-clock' });
   const read = () => api('tv', { code, token });
   let previous;
@@ -321,30 +347,87 @@ async function tvScreen() {
       audio ??= new AudioContext();
       await audio.resume();
       enableAudio.hidden = true;
+      body.querySelector('audio')?.play().catch(() => {});
     } catch { message.textContent = 'El navegador no ha permitido activar el sonido.'; }
   }, 'secondary');
   function update(room) {
     state = room;
+    heading.textContent = room.phase === 'lobby' ? 'Bienvenido · ' + (room.title ?? 'El Gran Concurso de Navidad') : (room.title ?? 'El Gran Concurso de Navidad');
     clock.set(room.remainingMs);
     if (message.textContent) message.textContent = '';
-    const snapshot = JSON.stringify([room.phase, room.questionId, room.question, room.votes, room.ranking, room.players]);
+    const snapshot = JSON.stringify([room.phase, room.questionId, room.question, room.votes, room.ranking, room.tie, room.audioOn, room.publishedAt,
+      room.phase === 'lobby' ? room.players : null]);
     if (snapshot === previous) return;
     previous = snapshot;
+    body.querySelector('audio')?.pause();
     if (room.phase === 'lobby') {
+      if (room.publishedAt === null) {
+        body.replaceChildren(p('Sala en borrador. El QR aparecerá cuando el presentador la publique.'));
+        return;
+      }
       const online = room.players.filter(player => player.online !== false).length;
       body.replaceChildren(el('div', { class: 'tv-access' }, joinCard(code),
         el('div', { class: 'room-code' }, p('Código de sala'), el('strong', {}, code))),
         p(online === 1 ? '1 participante conectado' : online + ' participantes conectados', { class: 'count' }),
         el('ul', { class: 'roster' }, ...roster(room.players)));
     } else {
-      body.replaceChildren(gameDisplay(room));
+      const screen = gameDisplay(room);
+      body.replaceChildren(screen);
+      if (room.phase === 'observation' || room.question?.hasImage || room.question?.hasAudio) {
+        const media = el('div', { class: 'question-media' });
+        screen.prepend(media);
+        showTvMedia(media, room, code, token, Boolean(audio && room.audioOn), message);
+      }
     }
   }
-  show(el('section', { class: 'panel tv' }, el('h1', {}, 'Bienvenido al Gran Concurso de Navidad'),
+  show(el('section', { class: 'panel tv' }, heading,
     clockLabel, body, enableAudio, message));
   try { update(await read()); }
   catch (error) { message.textContent = explain(error); }
   liveWatch(read, update, error => { message.textContent = explain(error); }, 1000, clock);
+}
+
+async function showTvMedia(target, room, code, token, soundAllowed, status) {
+  const sampleTime = performance.now();
+  try {
+    const files = await api('tv/media', { code, token });
+    if (!target.isConnected) return;
+    if (files.image) target.append(el('img', { src: files.image, alt: 'Imagen de la ronda', class: 'quiz-image' }));
+    if (!files.audio) return;
+    const clip = el('audio', { src: files.audio, controls: '', preload: 'auto', 'aria-label': 'Clip musical de la pregunta' });
+    const question = room.question;
+    const start = question.audioStart ?? 0;
+    const limit = question.audioSeconds || question.duration;
+    clip.addEventListener('loadedmetadata', () => {
+      if (!target.isConnected) return;
+      const elapsed = Math.max(0, question.duration - room.remainingMs / 1000 + (performance.now() - sampleTime) / 1000);
+      const end = Math.min(start + limit, clip.duration);
+      if (start + elapsed >= end) return;
+      clip.currentTime = start + elapsed;
+      if (soundAllowed) clip.play().catch(() => {});
+    }, { once: true });
+    clip.addEventListener('timeupdate', () => { if (clip.currentTime >= start + limit) clip.pause(); });
+    target.append(clip);
+  } catch (error) {
+    if (target.isConnected) status.textContent = explain(error);
+  }
+}
+
+function rankingBoard(ranking, podium) {
+  const block = el('div', { class: 'ranking-board' });
+  if (podium) {
+    block.append(el('ol', { class: 'podium' }, ...ranking.slice(0, 3).map((player, index) => {
+      const place = player.place;
+      return el('li', { class: 'podium-card podium-order-' + (index + 1) },
+        el('span', { class: 'podium-medal', 'aria-label': 'Puesto ' + place }, String(place)),
+        emoji(player.avatar), el('strong', { class: 'podium-name' }, player.name),
+        p(player.points + ' puntos', { class: 'podium-score' }));
+    })));
+  }
+  block.append(el('ol', { class: 'ranking-list', 'aria-label': 'Clasificación completa' }, ...ranking.map(player =>
+    el('li', {}, el('strong', { class: 'ranking-place' }, String(player.place) + '.º'), emoji(player.avatar),
+      el('span', { class: 'rank-name' }, player.name), el('strong', { class: 'rank-score' }, player.points + ' puntos')))));
+  return block;
 }
 
 function gameDisplay(room) {
@@ -356,7 +439,7 @@ function gameDisplay(room) {
     const total = Object.values(room.votes ?? {}).reduce((sum, count) => sum + count, 0);
     content.append(el('div', { class: 'answer-grid tv-answers' }, ...letters.map((letter, index) => {
       const percent = total ? Math.round((room.votes?.[letter] ?? 0) * 100 / total) : 0;
-      const cell = el('div', { class: 'answer answer-' + letter.toLowerCase() },
+      const cell = el('div', { class: 'answer answer-' + letter.toLowerCase() + (question.correct === letter ? ' correct-answer' : '') },
         el('strong', {}, letter + ' · ' + question.options[index]));
       if (room.phase === 'reveal') {
         cell.append(el('progress', { max: '100', value: String(percent), 'aria-label': 'Votos de la opción ' + letter }),
@@ -367,15 +450,34 @@ function gameDisplay(room) {
     return content;
   }
   content.append(el('h2', {}, phaseLabels[room.phase] ?? 'Esperando partida'));
+  if (room.tie && room.phase.startsWith('tie_')) content.append(tieBoard(room.phase, room.tie));
   if (room.ranking) {
-    const podium = ['category_podium', 'final_podium'].includes(room.phase);
-    content.append(el('ol', { class: 'ranking-list' }, ...room.ranking.map(player =>
-      el('li', { class: podium && player.place <= 3 ? 'podium-place' : '' },
-        el('strong', {}, String(player.place) + '.º'), emoji(player.avatar),
-        el('span', {}, player.name), el('strong', {}, player.points + ' puntos')))));
+    content.append(rankingBoard(room.ranking, ['category_podium', 'final_podium'].includes(room.phase)));
   }
-  if (room.phase === 'tie_pending') content.append(p('Hay puntuaciones empatadas. La partida está detenida.'));
+  if (room.phase === 'tie_pending') content.append(p('El presentador está eligiendo el minijuego.'));
   return content;
+}
+
+function tieBoard(phase, tie) {
+  const section = el('div', { class: 'tie-display' });
+  const members = tie.members.map(player =>
+    el('li', {}, emoji(player.avatar), el('strong', {}, player.name),
+      ...(player.award ? [el('span', {}, '+' + player.award + ' puntos')] : [])));
+  section.append(el('ul', { class: 'tie-members', 'aria-label': 'Participantes del grupo ' + tie.group }, ...members));
+  if (phase === 'tie_pending' || phase === 'tie_result') return section;
+  const prompt = {
+    differences: '¿Cuántas casillas son diferentes?',
+    missing: phase === 'tie_observation' ? 'Fíjate en todos los objetos antes de que desaparezca uno.' : '¿Qué objeto falta?',
+    duel: '¿Cuántas estrellas doradas hay?'
+  };
+  const board = (symbols, label) => el('div', { class: 'tie-board', role: 'group', 'aria-label': label },
+    ...symbols.map(symbol => el('span', {}, symbol)));
+  section.append(p(prompt[tie.mode], { class: 'tie-prompt' }));
+  if (tie.board) section.append(el('div', { class: 'tie-boards' }, board(tie.board, 'Tablero principal'),
+    ...(tie.board2 ? [board(tie.board2, 'Tablero para comparar')] : [])));
+  if (tie.labels) section.append(el('div', { class: 'answer-grid tv-answers tie-answers' }, ...tie.labels.map((label, index) =>
+    el('div', { class: 'answer answer-' + letters[index].toLowerCase() }, letters[index] + ' · ' + label))));
+  return section;
 }
 
 function allReady(room) {
@@ -425,9 +527,9 @@ function adminDashboard(games, presenter) {
     const controls = page({ vista: 'control', sala: room.code });
     const actions = [
       link('Abrir pantalla TV', tvUrl(room), 'button secondary'),
-      link('Enlace para jugadores', page({ sala: room.code })),
-      link('Control de partida', controls, 'button secondary')
+      link(room.publishedAt ? 'Control de partida' : 'Preparar partida', controls, 'button secondary')
     ];
+    if (room.publishedAt) actions.push(link('Enlace para jugadores', page({ sala: room.code })));
     if (room.phase === 'lobby') {
       const start = button('Empezar partida', async () => {
         if (!window.confirm('¿Empezar la partida de la sala ' + room.code + '?')) return;
@@ -441,10 +543,10 @@ function adminDashboard(games, presenter) {
         }
       });
       start.disabled = !allReady(room) || room.published !== (room.practice ? 4 : 40);
-      actions.unshift(start);
+      if (room.publishedAt) actions.unshift(start);
     }
-    return el('article', { class: 'room' }, el('h2', {}, 'Sala ' + room.code),
-      p(room.phase === 'lobby' ? readySummary(room) : phaseLabels[room.phase] ?? room.phase),
+    return el('article', { class: 'room' }, el('h2', {}, room.title ?? 'Sala ' + room.code),
+      p('Sala ' + room.code + ' · ' + (room.phase === 'lobby' ? room.publishedAt ? readySummary(room) : 'Borrador' : phaseLabels[room.phase] ?? room.phase)),
       el('div', { class: 'actions' }, ...actions),
       room.players.length ? el('ul', { class: 'roster' }, ...roster(room.players)) : p('Aún no hay participantes.'));
   }
@@ -482,7 +584,49 @@ function adminDashboard(games, presenter) {
   watch(() => api('admin/games', {}), update, onError, 1300);
 }
 
-function questionEditor(run) {
+function numberField(label, min, max, initial) {
+  const control = field(label, { type: 'number', min, max, required: '', step: '1' });
+  control.input.value = String(initial);
+  return control;
+}
+
+function mediaField(label, kind) {
+  const input = el('input', { type: 'file', accept: kind === 'image' ? 'image/jpeg,image/png,image/webp,image/gif,image/avif' : 'audio/*' });
+  const badge = p('');
+  const preview = el('div', { class: 'editor-media-preview' });
+  let path = null;
+  const open = button('Ver archivo guardado', async () => {
+    try {
+      const url = await api('admin/media-preview', { path });
+      preview.replaceChildren(kind === 'image'
+        ? el('img', { src: url, alt: label }) : el('audio', { src: url, controls: '' }));
+    } catch (error) { badge.textContent = explain(error); }
+  }, 'secondary');
+  const clear = button('Quitar archivo', () => set(null), 'secondary');
+  function set(next) {
+    path = next;
+    input.value = '';
+    preview.replaceChildren();
+    badge.textContent = path ? 'Archivo guardado' : '';
+    open.hidden = !path;
+    clear.hidden = !path;
+  }
+  input.addEventListener('change', () => {
+    badge.textContent = input.files[0]?.name ?? (path ? 'Archivo guardado' : '');
+    clear.hidden = !(path || input.files.length);
+  });
+  set(null);
+  return {
+    section: el('div', { class: 'media-field' }, el('label', { class: 'field' }, label, input), badge,
+      el('div', { class: 'actions' }, open, clear), preview),
+    set,
+    async save(code) {
+      return input.files[0] ? api('admin/upload', { code, kind, file: input.files[0] }) : path;
+    }
+  };
+}
+
+function questionEditor(code, run, onError) {
   const chooser = (label, values) => {
     const select = el('select', {}, ...values.map(([value, name]) => el('option', { value }, name)));
     return { select, label: el('label', { class: 'field' }, label, select) };
@@ -492,29 +636,66 @@ function questionEditor(run) {
   const prompt = field('Enunciado', { maxlength: '280' });
   const options = letters.map(letter => field('Opción ' + letter, { maxlength: '140' }));
   const correct = chooser('Opción correcta', [['', 'Escoge una letra'], ...letters.map(letter => [letter, letter])]);
+  const duration = numberField('Segundos para responder', 5, 120, 20);
+  const observation = numberField('Segundos de imagen antes de responder · 0 = junto a la pregunta', 0, 120, 0);
+  const audioFrom = numberField('Empezar el audio en el segundo', 0, 3600, 0);
+  const audioLength = numberField('Duración máxima del clip · 0 = tiempo de respuesta', 0, 120, 0);
+  const image = mediaField('Foto o imagen', 'image');
+  const audio = mediaField('Archivo de audio', 'audio');
   const published = el('input', { type: 'checkbox' });
   const summary = p('');
+  const slotbar = el('div', { class: 'question-slots', 'aria-label': 'Posiciones de la categoría' });
   const save = el('button', { type: 'submit', class: 'primary' }, 'Guardar pregunta');
   const form = el('form', { class: 'question-editor' },
-    el('div', { class: 'editor-row' }, category.label, position.label), prompt.label,
-    ...options.map(option => option.label), correct.label, el('label', {}, published, ' Publicar esta pregunta'), save);
-  const section = el('details', {}, el('summary', {}, 'Editar preguntas'), summary, form);
+    el('div', { class: 'editor-row' }, category.label, position.label), slotbar, prompt.label,
+    ...options.map(option => option.label), correct.label, duration.label,
+    el('div', { class: 'media-row' }, image.section, audio.section),
+    el('div', { class: 'editor-row' }, observation.label, audioFrom.label, audioLength.label),
+    el('label', {}, published, ' Pregunta lista para publicar'), save);
+  const section = el('details', { class: 'admin-section' }, el('summary', {}, 'Banco de preguntas'), summary, form);
   let questions = [];
+  function showSlots() {
+    slotbar.replaceChildren(...Array.from({ length: 10 }, (_, index) => {
+      const number = index + 1;
+      const existing = questions.find(q => q.category === Number(category.select.value) && q.position === number);
+      const control = button(String(number), () => {
+        position.select.value = String(number);
+        loadQuestion();
+      }, 'slot ' + (existing?.published ? 'slot-ready' : existing ? 'slot-draft' : ''));
+      control.setAttribute('aria-label', 'Pregunta ' + number + (existing?.published ? ', lista' : existing ? ', borrador' : ', vacía'));
+      control.setAttribute('aria-pressed', String(Number(position.select.value) === number));
+      return control;
+    }));
+  }
   function loadQuestion() {
     const match = questions.find(q => q.category === Number(category.select.value) && q.position === Number(position.select.value));
     prompt.input.value = match?.prompt ?? '';
     options.forEach((option, i) => { option.input.value = match?.[letters[i].toLowerCase()] ?? ''; });
     correct.select.value = match?.correct ?? '';
     published.checked = Boolean(match?.published);
+    duration.input.value = String(match?.responseSeconds ?? 20);
+    observation.input.value = String(match?.imageSeconds ?? 0);
+    audioFrom.input.value = String(match?.audioStart ?? 0);
+    audioLength.input.value = String(match?.audioSeconds ?? 0);
+    image.set(match?.imagePath ?? null);
+    audio.set(match?.audioPath ?? null);
+    showSlots();
   }
   category.select.addEventListener('change', loadQuestion);
   position.select.addEventListener('change', loadQuestion);
-  form.addEventListener('submit', event => {
+  form.addEventListener('submit', async event => {
     event.preventDefault();
     const question = { category: Number(category.select.value), position: Number(position.select.value),
-      prompt: prompt.input.value, correct: correct.select.value, published: published.checked };
+      prompt: prompt.input.value, correct: correct.select.value, published: published.checked,
+      response_seconds: Number(duration.input.value), image_seconds: Number(observation.input.value),
+      audio_seconds: Number(audioLength.input.value), audio_start: Number(audioFrom.input.value) };
     options.forEach((option, i) => { question[letters[i].toLowerCase()] = option.input.value; });
-    run('save_question', question);
+    save.disabled = true;
+    try {
+      [question.image_path, question.audio_path] = await Promise.all([image.save(code), audio.save(code)]);
+      if (await run('save_question', question)) loadQuestion();
+    } catch (error) { onError(error); }
+    finally { save.disabled = false; }
   });
   return {
     section,
@@ -524,8 +705,44 @@ function questionEditor(run) {
       section.hidden = room.phase !== 'lobby' || room.practice;
       summary.textContent = questions.filter(q => q.published).length + ' de 40 preguntas publicadas';
       if (firstLoad && questions.length && !section.open) loadQuestion();
+      else showSlots();
     }
   };
+}
+
+function settingsEditor(run) {
+  const title = field('Nombre de la partida', { maxlength: '80', required: '' });
+  const countdown = numberField('Cuenta atrás inicial', 3, 15, 5);
+  const reveal = numberField('Segundos del resultado', 3, 30, 9);
+  const ranking = numberField('Segundos de clasificación', 2, 20, 3);
+  const podium = numberField('Segundos del podio de categoría', 4, 45, 9);
+  const tieObservation = numberField('Observación del desempate', 3, 30, 8);
+  const tieAnswer = numberField('Respuesta del desempate', 5, 45, 15);
+  const duel = numberField('Duelo relámpago', 3, 30, 8);
+  const form = el('form', {}, title.label, el('div', { class: 'editor-row' },
+    countdown.label, reveal.label, ranking.label, podium.label, tieObservation.label, tieAnswer.label, duel.label),
+    el('button', { type: 'submit', class: 'primary' }, 'Guardar configuración'));
+  const section = el('details', { class: 'admin-section' }, el('summary', {}, 'Configuración de la partida'), form);
+  let initialized = false;
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    run('settings', { title: title.input.value, countdown: Number(countdown.input.value), reveal: Number(reveal.input.value),
+      ranking: Number(ranking.input.value), podium: Number(podium.input.value), tie_observation: Number(tieObservation.input.value),
+      tie_answer: Number(tieAnswer.input.value), duel: Number(duel.input.value) });
+  });
+  return { section, update(room) {
+    section.hidden = room.phase !== 'lobby';
+    if (initialized) return;
+    initialized = true;
+    title.input.value = room.title;
+    countdown.input.value = String(room.countdown);
+    reveal.input.value = String(room.reveal);
+    ranking.input.value = String(room.rankingSeconds);
+    podium.input.value = String(room.podium);
+    tieObservation.input.value = String(room.tieObservation ?? 8);
+    tieAnswer.input.value = String(room.tieAnswer ?? 15);
+    duel.input.value = String(room.duel ?? 8);
+  } };
 }
 
 function controlScreen(code, presenter) {
@@ -536,7 +753,8 @@ function controlScreen(code, presenter) {
   const clockLabel = p('', { class: 'live-clock' });
   const clock = liveClock(clockLabel);
   const read = () => api('admin/control', { code, operation: 'state' });
-  const editor = questionEditor(run);
+  const editor = questionEditor(code, run, onError);
+  const settings = settingsEditor(run);
   let busy = false;
   let version = 0;
   let previous;
@@ -548,6 +766,9 @@ function controlScreen(code, presenter) {
     try {
       update(await api('admin/control', { code, operation, question }));
       if (operation === 'save_question') status.textContent = 'Pregunta guardada.';
+      if (operation === 'settings') status.textContent = 'Configuración guardada.';
+      if (operation === 'publish') status.textContent = 'Partida publicada. Ya puedes compartir el QR.';
+      return true;
     } catch (error) { onError(error); }
     finally { busy = false; }
   }
@@ -566,23 +787,39 @@ function controlScreen(code, presenter) {
       link('Abrir pantalla TV', tvUrl(room), 'button secondary')];
     if (room.phase === 'lobby') {
       const start = button('Empezar partida', () => run('start'));
-      start.disabled = !allReady(room) || room.questions.filter(question => question.published).length !== (room.practice ? 4 : 40);
-      actions.unshift(start);
+      const complete = room.questions.filter(question => question.published).length === (room.practice ? 4 : 40);
+      start.disabled = !allReady(room) || !complete;
+      if (room.publishedAt) {
+        actions.unshift(start);
+        actions.push(button('Volver a borrador', () => run('unpublish'), 'secondary'),
+          link('Enlace de jugadores', page({ sala: code })));
+      } else {
+        const publish = button('Publicar sala', () => run('publish'));
+        publish.disabled = !complete;
+        actions.unshift(publish);
+      }
       if (room.questions.length === 0) actions.push(button('Cargar 4 preguntas de prueba', () => run('practice'), 'secondary'));
     }
     if (remainingMs > 0) actions.push(button('Pausar', () => run('pause'), 'secondary'));
+    if (room.phase === 'tie_pending') {
+      actions.unshift(button('Encuentra las diferencias', () => run('tie_start', { mode: 'differences' })),
+        button('El objeto desaparecido', () => run('tie_start', { mode: 'missing' })));
+    }
     if (room.phase === 'paused') actions.push(button('Reanudar', () => run('resume')));
     actions.push(button(room.audioOn ? 'Silenciar TV' : 'Activar audio TV', () => run('audio'), 'secondary'));
     toolbar.replaceChildren(...actions);
     display.replaceChildren(room.phase === 'lobby'
-      ? p(room.practice ? 'Partida de prueba · 4 preguntas' : 'Concurso · ' + room.questions.filter(q => q.published).length + ' de 40 preguntas publicadas')
+      ? p((room.publishedAt ? 'Sala publicada' : 'Borrador privado') + ' · ' + (room.practice ? 'Prueba de 4 preguntas' :
+        room.questions.filter(q => q.published).length + ' de 40 preguntas listas'))
       : gameDisplay(room));
     people.replaceChildren(p(readySummary(room)), el('ul', { class: 'roster' }, ...roster(room.players)));
     editor.update(room);
+    settings.update(room);
   }
   editor.section.hidden = true;
+  settings.section.hidden = true;
   show(panel('Control de partida', p('Sala ' + code + ' · Presentador ' + presenter),
-    toolbar, status, clockLabel, display, people, editor.section));
+    toolbar, status, clockLabel, display, people, settings.section, editor.section));
   read().then(update, onError);
   liveWatch(async () => ({ version, room: await read() }), result => {
     if (!busy && result.version === version) update(result.room);
