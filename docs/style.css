@@ -141,3 +141,68 @@ legend { padding: 0 0 8px; font-weight: 650; }
   .choices > a { width: 100%; }
   .avatars { grid-template-columns: repeat(2, 1fr); }
 }
+
+.ready-options, .answer-grid, .editor-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 14px 0;
+}
+.ready-choice {
+  min-height: 84px;
+  font-size: 1.65rem;
+  color: #172620;
+}
+.ready-choice.yes { background: #9ce7a8; }
+.ready-choice.no { background: #f9b5b1; }
+.ready-choice[aria-pressed="true"], .answer[aria-pressed="true"] {
+  outline: 3px solid #fff8e6;
+  outline-offset: 3px;
+}
+.answer {
+  display: grid;
+  place-content: center;
+  min-height: clamp(95px, 22vh, 185px);
+  padding: 14px;
+  border: 0;
+  border-radius: 12px;
+  color: #14211e;
+  font-size: clamp(1.7rem, 8vw, 3.8rem);
+  font-weight: 850;
+  overflow-wrap: anywhere;
+}
+.answer-a { background: #ffa9a3; }
+.answer-b { background: #a7d6ff; }
+.answer-c { background: #ffe095; }
+.answer-d { background: #a2e8ad; }
+.answer:disabled { opacity: .48; }
+.tv-answers .answer {
+  gap: 8px;
+  min-height: 75px;
+  font-size: clamp(1.05rem, 2.4vw, 2rem);
+}
+.tv-answers progress { display: block; width: min(100%, 12rem); margin: 0 auto; accent-color: #1d462f; }
+.question-title { font-size: clamp(1.45rem, 3vw, 2.8rem); }
+.live-clock { font-variant-numeric: tabular-nums; font-size: clamp(2.2rem, 7vw, 4rem); color: var(--gold); }
+.live-clock:empty { display: none; }
+.game-display { margin: 12px 0 20px; }
+.ranking-list { display: grid; gap: 8px; padding: 0; list-style: none; }
+.ranking-list li {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  text-align: left;
+}
+.ranking-list .podium-place { border-color: var(--gold); }
+.question-editor { margin-bottom: 12px; }
+.question-editor select {
+  width: 100%; padding: 8px; min-height: 44px;
+  border: 1px solid var(--border); border-radius: 8px;
+  background: #142b24; color: inherit; font: inherit;
+}
+details { margin-top: 20px; }
+summary { cursor: pointer; font-weight: 650; }

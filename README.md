@@ -37,5 +37,7 @@ Consulta la documentación de Supabase sobre [claves públicas y privadas](https
 
 ## Pendientes por fase
 
-- **Sala y QR.** Validar el flujo en Supabase con dispositivos reales e integrar Supabase Realtime. La TV y el panel se actualizan mediante consultas periódicas.
-- **Concurso.** Editor, validación de las 40 preguntas, cuenta atrás, puntuación, transiciones, podios y desempates. Las tablas de preguntas, respuestas y movimientos de puntuación dejan preparada esta extensión. Fotos, música, reglas pendientes del duelo y política de correcciones quedan para las fases correspondientes.
+- **Partida en directo.** Aplica `20261205000600_live_game.sql` después de la migración de la sala pública. Abre **Control de partida** para preparar las preguntas o cárgala con cuatro preguntas de prueba. En cada móvil responde a **¿Estás listo?**. Cuando todos estén conectados y hayan pulsado **Sí**, el presentador puede empezar.
+- **Prueba y concurso.** La prueba usa cuatro preguntas de cultura general, con puntos 100, 75, 50 y 25. Para el concurso se necesitan las 40 preguntas. Cada categoría reparte 675 puntos. Se puede guardar un borrador de texto y publicar la pregunta cuando esté completa.
+- **Sincronización.** La TV, los móviles y el panel consultan el estado de Supabase periódicamente. El reloj, los plazos, la puntuación y los cambios de fase son responsabilidad de Postgres. Para que la cuenta atrás se oiga, pulsa **Activar sonido en esta TV** en ese navegador.
+- **Pendientes.** Integrar Realtime, subir fotos y audio privados, implementar la selección y ejecución de desempates, y acordar reglas de saltos, correcciones y edición en directo. En el concurso oficial, un empate al cerrar una categoría deja la partida en espera del desempate.

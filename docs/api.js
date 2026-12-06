@@ -9,7 +9,14 @@ const errorMessages = {
   INVALID_AVATAR: 'Escoge un avatar.',
   NAME_TAKEN: 'Ese nombre ya está en uso. Añade un apellido o un apodo.',
   NOT_JOINED: 'Introduce tu nombre y elige un avatar para entrar.',
-  ADMIN_REQUIRED: 'Esta cuenta no tiene acceso de presentador.'
+  ADMIN_REQUIRED: 'Esta cuenta no tiene acceso de presentador.',
+  PLAYERS_NOT_READY: 'Todos los participantes deben estar conectados y confirmar «Sí».',
+  QUESTIONS_INCOMPLETE: 'Publica las 40 preguntas del concurso o carga una partida de prueba.',
+  QUESTIONS_LOCKED: 'El contenido de esta sala está bloqueado.',
+  INVALID_QUESTION: 'Revisa la categoría, el enunciado, las cuatro opciones y la respuesta correcta.',
+  INVALID_ACTION: 'Esa acción no está disponible en este momento.',
+  ANSWER_CLOSED: 'Esta pregunta ya está cerrada.',
+  INVALID_ANSWER: 'Elige una de las cuatro letras.'
 };
 
 function failure(code, message) {
@@ -37,6 +44,14 @@ async function request(path, data, accessToken) {
 }
 
 const rpc = (name, data, token) => request('/rest/v1/rpc/' + name, data, token);
+
+async function compatibleRpc(name, data, previous, previousData, token) {
+  try { return await rpc(name, data, token); }
+  catch (error) {
+    if (error.code !== 'SUPABASE_SETUP') throw error;
+    return rpc(previous, previousData, token);
+  }
+}
 
 function roomCode(code) {
   if (typeof code !== 'string' || !/^[A-Z0-9]{6}$/.test(code)) {
@@ -69,15 +84,25 @@ export async function api(action, input = {}) {
     case 'lobby':
       return rpc('navidad_public_lobby');
     case 'player':
-    case 'join': {
+    case 'join':
+    case 'ready':
+    case 'answer': {
       const code = roomCode(input.code);
       const data = { room_code: code, player_key: playerToken(code) };
-      return action === 'join'
-        ? rpc('navidad_join', { ...data, display_name: input.name, avatar_choice: input.avatar })
-        : rpc('navidad_player_state', data);
+      if (action === 'join') {
+        await rpc('navidad_join', { ...data, display_name: input.name, avatar_choice: input.avatar });
+        return api('player', { code });
+      }
+      const live = { ...data, operation: action === 'player' ? 'state' : action, ready_value: input.ready ?? null,
+        answer_choice: input.choice ?? null, question_key: input.questionId ?? null };
+      return action === 'player'
+        ? compatibleRpc('navidad_live_player', live, 'navidad_player_state', data)
+        : rpc('navidad_live_player', live);
     }
-    case 'tv':
-      return rpc('navidad_tv_state', { room_code: roomCode(input.code), screen_key: input.token });
+    case 'tv': {
+      const data = { room_code: roomCode(input.code), screen_key: input.token };
+      return compatibleRpc('navidad_live_tv', data, 'navidad_tv_state', data);
+    }
     case 'admin/login': {
       if (typeof input.name !== 'string' || input.name.trim().toLowerCase() !== presenterAlias.name || !input.password) {
         throw failure('INVALID_LOGIN', 'Revisa el nombre y la contraseña.');
@@ -85,14 +110,18 @@ export async function api(action, input = {}) {
       const auth = await request('/auth/v1/token?grant_type=password', {
         email: presenterAlias.authId, password: input.password
       });
-      const games = await rpc('navidad_admin_games', {}, auth.access_token);
+      const games = await compatibleRpc('navidad_live_rooms', {}, 'navidad_admin_games', {}, auth.access_token);
       sessionStorage.setItem(sessionKey, JSON.stringify({
         token: auth.access_token, expires: Date.now() + auth.expires_in * 1000
       }));
       return games;
     }
     case 'admin/games':
-      return rpc('navidad_admin_games', {}, presenterToken());
+      return compatibleRpc('navidad_live_rooms', {}, 'navidad_admin_games', {}, presenterToken());
+    case 'admin/control':
+      return rpc('navidad_game_control', {
+        room_code: roomCode(input.code), operation: input.operation, question_data: input.question ?? null
+      }, presenterToken());
     case 'admin/create':
       return rpc('navidad_create_game', {}, presenterToken());
     case 'admin/logout':
