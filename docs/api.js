@@ -1,6 +1,7 @@
 const origin = 'https://mimzzbpzdfstqkzbglff.supabase.co';
 const publishableKey = 'sb_publishable_58WBKV40pbtLt5J5obYFFA_nFMbcPt-';
 const sessionKey = 'juego-navidad-presenter';
+const presenterAlias = { name: 'jimmy', authId: 'jimmy-juego-navidad@example.com' };
 const errorMessages = {
   ROOM_CLOSED: 'Esta sala está cerrada.',
   ROOM_NOT_FOUND: 'No se ha encontrado esa sala.',
@@ -26,7 +27,7 @@ async function request(path, data, accessToken) {
   if (Object.hasOwn(errorMessages, body?.message)) throw failure(body.message);
   if (response.status === 429) throw failure('RATE_LIMITED', 'Espera un momento antes de volver a intentarlo.');
   if (path === '/auth/v1/token?grant_type=password' && [400, 401, 403].includes(response.status)) {
-    throw failure('INVALID_LOGIN', 'Revisa el correo y la contraseña.');
+    throw failure('INVALID_LOGIN', 'Revisa el nombre y la contraseña.');
   }
   if (response.status === 401) throw failure('SESSION_EXPIRED', 'Vuelve a iniciar sesión.');
   if (body?.code === 'PGRST202') {
@@ -78,8 +79,11 @@ export async function api(action, input = {}) {
     case 'tv':
       return rpc('navidad_tv_state', { room_code: roomCode(input.code), screen_key: input.token });
     case 'admin/login': {
+      if (typeof input.name !== 'string' || input.name.trim().toLowerCase() !== presenterAlias.name || !input.password) {
+        throw failure('INVALID_LOGIN', 'Revisa el nombre y la contraseña.');
+      }
       const auth = await request('/auth/v1/token?grant_type=password', {
-        email: input.email.trim(), password: input.password
+        email: presenterAlias.authId, password: input.password
       });
       const games = await rpc('navidad_admin_games', {}, auth.access_token);
       sessionStorage.setItem(sessionKey, JSON.stringify({

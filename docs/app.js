@@ -234,22 +234,21 @@ async function tvScreen() {
 
 function adminLogin(message = '') {
   const name = field('Nombre del presentador', {
-    autocomplete: 'nickname', required: '', minlength: '2', maxlength: '24', placeholder: 'Tu nombre'
+    name: 'username', autocomplete: 'username', required: '', minlength: '2', maxlength: '24', placeholder: 'Jimmy'
   });
   const status = notification();
-  const email = field('Correo del presentador', { type: 'email', autocomplete: 'username', required: '' });
   const password = field('Contraseña del presentador', {
     type: 'password', autocomplete: 'current-password', required: '', maxlength: '200'
   });
   status.textContent = message;
   const submit = el('button', { class: 'primary' }, 'Entrar al panel');
-  const form = el('form', {}, name.label, email.label, password.label, submit, status);
+  const form = el('form', { method: 'post' }, name.label, password.label, submit, status);
   form.addEventListener('submit', async event => {
     event.preventDefault();
     submit.disabled = true;
     try {
       const presenter = name.input.value.trim();
-      const games = await api('admin/login', { email: email.input.value, password: password.input.value });
+      const games = await api('admin/login', { name: presenter, password: password.input.value });
       sessionStorage.setItem('navidad-presenter-name', presenter);
       adminDashboard(games, presenter);
     }
