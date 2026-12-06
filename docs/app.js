@@ -1,5 +1,5 @@
 import { roomQr } from './qr.js';
-import { api } from './api.js?v=fiesta1';
+import { api } from './api.js?v=fiesta2';
 
 const root = document.querySelector('#app');
 const params = new URLSearchParams(location.search);
@@ -451,6 +451,10 @@ function gameDisplay(room) {
   }
   content.append(el('h2', {}, phaseLabels[room.phase] ?? 'Esperando partida'));
   if (room.tie && room.phase.startsWith('tie_')) content.append(tieBoard(room.phase, room.tie));
+  if (room.phase === 'final_podium' && room.ranking?.length) {
+    const champions = room.ranking.filter(player => player.place === 1).map(player => player.name);
+    content.append(p('¡Enhorabuena, ' + new Intl.ListFormat('es').format(champions) + '!', { class: 'winner-banner' }));
+  }
   if (room.ranking) {
     content.append(rankingBoard(room.ranking, ['category_podium', 'final_podium'].includes(room.phase)));
   }
@@ -527,7 +531,7 @@ function adminDashboard(games, presenter) {
     const controls = page({ vista: 'control', sala: room.code });
     const actions = [
       link('Abrir pantalla TV', tvUrl(room), 'button secondary'),
-      link(room.publishedAt ? 'Control de partida' : 'Preparar partida', controls, 'button secondary')
+      link(room.archivedAt || room.publishedAt || room.phase !== 'lobby' ? 'Control de partida' : 'Preparar partida', controls, 'button secondary')
     ];
     if (room.publishedAt) actions.push(link('Enlace para jugadores', page({ sala: room.code })));
     if (room.phase === 'lobby') {
@@ -546,7 +550,8 @@ function adminDashboard(games, presenter) {
       if (room.publishedAt) actions.unshift(start);
     }
     return el('article', { class: 'room' }, el('h2', {}, room.title ?? 'Sala ' + room.code),
-      p('Sala ' + room.code + ' · ' + (room.phase === 'lobby' ? room.publishedAt ? readySummary(room) : 'Borrador' : phaseLabels[room.phase] ?? room.phase)),
+      p('Sala ' + room.code + ' · ' + (room.archivedAt ? 'Archivada' : room.phase === 'lobby' ?
+        room.publishedAt ? readySummary(room) : 'Borrador' : phaseLabels[room.phase] ?? room.phase)),
       el('div', { class: 'actions' }, ...actions),
       room.players.length ? el('ul', { class: 'roster' }, ...roster(room.players)) : p('Aún no hay participantes.'));
   }
@@ -761,6 +766,7 @@ function controlScreen(code, presenter) {
   async function run(operation, question) {
     if (busy) return;
     if (operation === 'start' && !window.confirm('¿Empezar la partida de la sala ' + code + '?')) return;
+    if (operation === 'archive' && !window.confirm('¿Archivar esta sala? Se cerrará el acceso de nuevos jugadores.')) return;
     busy = true;
     version++;
     try {
@@ -768,6 +774,8 @@ function controlScreen(code, presenter) {
       if (operation === 'save_question') status.textContent = 'Pregunta guardada.';
       if (operation === 'settings') status.textContent = 'Configuración guardada.';
       if (operation === 'publish') status.textContent = 'Partida publicada. Ya puedes compartir el QR.';
+      if (operation === 'archive') status.textContent = 'Sala archivada.';
+      if (operation === 'restore') status.textContent = 'Sala recuperada.';
       return true;
     } catch (error) { onError(error); }
     finally { busy = false; }
@@ -785,7 +793,7 @@ function controlScreen(code, presenter) {
     status.textContent = '';
     const actions = [link('Volver a salas', page({ vista: 'admin' })),
       link('Abrir pantalla TV', tvUrl(room), 'button secondary')];
-    if (room.phase === 'lobby') {
+    if (room.phase === 'lobby' && !room.archivedAt) {
       const start = button('Empezar partida', () => run('start'));
       const complete = room.questions.filter(question => question.published).length === (room.practice ? 4 : 40);
       start.disabled = !allReady(room) || !complete;
@@ -806,15 +814,21 @@ function controlScreen(code, presenter) {
         button('El objeto desaparecido', () => run('tie_start', { mode: 'missing' })));
     }
     if (room.phase === 'paused') actions.push(button('Reanudar', () => run('resume')));
-    actions.push(button(room.audioOn ? 'Silenciar TV' : 'Activar audio TV', () => run('audio'), 'secondary'));
+    if (room.archivedAt) {
+      actions.push(button('Recuperar sala', () => run('restore')));
+    } else {
+      actions.push(button(room.audioOn ? 'Silenciar TV' : 'Activar audio TV', () => run('audio'), 'secondary'));
+      if (['lobby', 'final_podium'].includes(room.phase)) actions.push(button('Archivar sala', () => run('archive'), 'secondary'));
+    }
     toolbar.replaceChildren(...actions);
     display.replaceChildren(room.phase === 'lobby'
-      ? p((room.publishedAt ? 'Sala publicada' : 'Borrador privado') + ' · ' + (room.practice ? 'Prueba de 4 preguntas' :
+      ? p((room.archivedAt ? 'Sala archivada' : room.publishedAt ? 'Sala publicada' : 'Borrador privado') + ' · ' + (room.practice ? 'Prueba de 4 preguntas' :
         room.questions.filter(q => q.published).length + ' de 40 preguntas listas'))
       : gameDisplay(room));
     people.replaceChildren(p(readySummary(room)), el('ul', { class: 'roster' }, ...roster(room.players)));
     editor.update(room);
     settings.update(room);
+    if (room.archivedAt) editor.section.hidden = settings.section.hidden = true;
   }
   editor.section.hidden = true;
   settings.section.hidden = true;

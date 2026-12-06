@@ -360,3 +360,4 @@ main { position: relative; }
 .tie-board { display: grid; grid-template-columns: repeat(3, 1fr); gap: .34rem; padding: .4rem; background: #284c39; border: 1px solid #70907c; border-radius: .85rem; }
 .tie-board span { display: grid; place-items: center; width: clamp(2.1rem, 8vw, 5rem); aspect-ratio: 1; background: #f8efda; border-radius: .4rem; color: #1c382b; font-size: clamp(1.15rem, 4vw, 3rem); }
 .tie-answers .answer { font-size: clamp(1rem, 3vw, 2rem); }
+.winner-banner { color: #ffdb86; font: 800 clamp(1.65rem, 5vw, 3.8rem)/1.15 Georgia, serif; text-align: center; margin: 0 0 .45rem; text-wrap: balance; text-shadow: 0 4px 24px #dca5395c; }

@@ -20,6 +20,7 @@ const errorMessages = {
   ANSWER_LOCKED: 'Tu primera respuesta ya está guardada.',
   AVATAR_TAKEN: 'Alguien acaba de elegir ese avatar. Escoge otro.',
   ROOM_NOT_PUBLISHED: 'Esta sala todavía está en borrador.',
+  ROOM_ARCHIVED: 'Recupera esta sala del archivo para editarla.',
   INVALID_MEDIA: 'El archivo no pertenece a esta sala o su formato no es compatible.',
   INVALID_SETTINGS: 'Revisa los tiempos y el título de la partida.',
   INVALID_ANSWER: 'Elige una de las cuatro letras.'
