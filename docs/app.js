@@ -1,5 +1,5 @@
 import { roomQr } from './qr.js';
-import { api } from './api.js?v=fiesta2';
+import { api } from './api.js?v=estudio1';
 
 const root = document.querySelector('#app');
 const params = new URLSearchParams(location.search);
@@ -434,7 +434,8 @@ function gameDisplay(room) {
   const content = el('div', { class: 'game-display' });
   const question = room.question;
   if (question) {
-    content.append(p(question.category + ' · Pregunta ' + question.position + ' · ' + question.points + ' puntos'),
+    content.append(p(question.category + ' · Pregunta ' + question.position + ' · ' + (question.points ?? 'Valor por asignar') +
+      (typeof question.points === 'number' ? ' puntos' : '')),
       el('h2', { class: 'question-title' }, question.prompt));
     const total = Object.values(room.votes ?? {}).reduce((sum, count) => sum + count, 0);
     content.append(el('div', { class: 'answer-grid tv-answers' }, ...letters.map((letter, index) => {
@@ -527,6 +528,19 @@ function adminDashboard(games, presenter) {
   const create = el('button', { class: 'primary', type: 'button' }, 'Crear sala');
   const logout = el('button', { class: 'secondary', type: 'button' }, 'Cerrar sesión');
   let previous;
+  let deleting = false;
+  let readVersion = 0;
+  async function remove(room) {
+    if (deleting || !confirmDelete(room)) return;
+    deleting = true;
+    readVersion++;
+    try {
+      await api('admin/delete', room);
+      update(await api('admin/games', {}));
+      status.textContent = 'Sala ' + room.code + ' borrada.';
+    } catch (error) { onError(error); }
+    finally { deleting = false; }
+  }
   function roomCard(room) {
     const controls = page({ vista: 'control', sala: room.code });
     const actions = [
@@ -549,6 +563,7 @@ function adminDashboard(games, presenter) {
       start.disabled = !allReady(room) || room.published !== (room.practice ? 4 : 40);
       if (room.publishedAt) actions.unshift(start);
     }
+    if (canDelete(room)) actions.push(button('Borrar sala', () => remove(room), 'danger'));
     return el('article', { class: 'room' }, el('h2', {}, room.title ?? 'Sala ' + room.code),
       p('Sala ' + room.code + ' · ' + (room.archivedAt ? 'Archivada' : room.phase === 'lobby' ?
         room.publishedAt ? readySummary(room) : 'Borrador' : phaseLabels[room.phase] ?? room.phase)),
@@ -586,7 +601,18 @@ function adminDashboard(games, presenter) {
   show(panel('Panel del presentador', p('Presentador · ' + presenter),
     el('div', { class: 'actions' }, create, logout), status, rooms));
   update(games);
-  watch(() => api('admin/games', {}), update, onError, 1300);
+  watch(async () => ({ readVersion, rooms: await api('admin/games', {}) }), result => {
+    if (!deleting && result.readVersion === readVersion) update(result.rooms);
+  }, onError, 1300);
+}
+
+function canDelete(room) {
+  return ['lobby', 'final_podium'].includes(room.phase);
+}
+
+function confirmDelete(room) {
+  return window.confirm('¿Borrar «' + room.title + '» (sala ' + room.code +
+    ')? Se cerrarán sus enlaces y dejará de aparecer en el panel.');
 }
 
 function numberField(label, min, max, initial) {
@@ -595,21 +621,41 @@ function numberField(label, min, max, initial) {
   return control;
 }
 
-function mediaField(label, kind) {
+function mediaField(label, kind, onChange) {
   const input = el('input', { type: 'file', accept: kind === 'image' ? 'image/jpeg,image/png,image/webp,image/gif,image/avif' : 'audio/*' });
   const badge = p('');
   const preview = el('div', { class: 'editor-media-preview' });
   let path = null;
+  let localUrl = null;
+  let signedUrl = null;
+  let signedAt = 0;
+  async function source() {
+    if (localUrl || !path) return localUrl;
+    if (!signedUrl || Date.now() >= signedAt + 90000) {
+      signedAt = Date.now();
+      signedUrl = api('admin/media-preview', { path }).catch(error => {
+        signedAt = 0;
+        throw error;
+      });
+    }
+    return signedUrl;
+  }
   const open = button('Ver archivo guardado', async () => {
     try {
-      const url = await api('admin/media-preview', { path });
+      const url = await source();
       preview.replaceChildren(kind === 'image'
         ? el('img', { src: url, alt: label }) : el('audio', { src: url, controls: '' }));
     } catch (error) { badge.textContent = explain(error); }
   }, 'secondary');
-  const clear = button('Quitar archivo', () => set(null), 'secondary');
+  const clear = button('Quitar archivo', () => { set(null); onChange(); }, 'secondary');
+  function setLocal(file) {
+    if (localUrl) URL.revokeObjectURL(localUrl);
+    localUrl = file ? URL.createObjectURL(file) : null;
+  }
   function set(next) {
     path = next;
+    signedUrl = null;
+    setLocal(null);
     input.value = '';
     preview.replaceChildren();
     badge.textContent = path ? 'Archivo guardado' : '';
@@ -617,21 +663,26 @@ function mediaField(label, kind) {
     clear.hidden = !path;
   }
   input.addEventListener('change', () => {
+    setLocal(input.files[0]);
     badge.textContent = input.files[0]?.name ?? (path ? 'Archivo guardado' : '');
     clear.hidden = !(path || input.files.length);
+    onChange();
   });
   set(null);
   return {
     section: el('div', { class: 'media-field' }, el('label', { class: 'field' }, label, input), badge,
       el('div', { class: 'actions' }, open, clear), preview),
     set,
+    source,
+    hasFile: () => Boolean(localUrl || path),
+    dispose: () => setLocal(null),
     async save(code) {
       return input.files[0] ? api('admin/upload', { code, kind, file: input.files[0] }) : path;
     }
   };
 }
 
-function questionEditor(code, run, onError) {
+function questionEditor(code, run, onError, onPreview) {
   const chooser = (label, values) => {
     const select = el('select', {}, ...values.map(([value, name]) => el('option', { value }, name)));
     return { select, label: el('label', { class: 'field' }, label, select) };
@@ -645,8 +696,8 @@ function questionEditor(code, run, onError) {
   const observation = numberField('Segundos de imagen antes de responder · 0 = junto a la pregunta', 0, 120, 0);
   const audioFrom = numberField('Empezar el audio en el segundo', 0, 3600, 0);
   const audioLength = numberField('Duración máxima del clip · 0 = tiempo de respuesta', 0, 120, 0);
-  const image = mediaField('Foto o imagen', 'image');
-  const audio = mediaField('Archivo de audio', 'audio');
+  const image = mediaField('Foto o imagen', 'image', notifyPreview);
+  const audio = mediaField('Archivo de audio', 'audio', notifyPreview);
   const published = el('input', { type: 'checkbox' });
   const summary = p('');
   const slotbar = el('div', { class: 'question-slots', 'aria-label': 'Posiciones de la categoría' });
@@ -659,6 +710,19 @@ function questionEditor(code, run, onError) {
     el('label', {}, published, ' Pregunta lista para publicar'), save);
   const section = el('details', { class: 'admin-section' }, el('summary', {}, 'Banco de preguntas'), summary, form);
   let questions = [];
+  let initialized = false;
+  function notifyPreview() {
+    const categoryId = Number(category.select.value);
+    onPreview({
+      category: categories[categoryId - 1], position: Number(position.select.value),
+      prompt: prompt.input.value.trim() || 'Escribe tu pregunta en el editor',
+      options: options.map(option => option.input.value.trim() || 'Escribe una opción'),
+      correct: correct.select.value || null, duration: Number(duration.input.value) || 20,
+      imageSeconds: Number(observation.input.value), audioStart: Number(audioFrom.input.value),
+      audioSeconds: Number(audioLength.input.value), hasImage: image.hasFile(), hasAudio: audio.hasFile(),
+      imageSource: image.source, audioSource: audio.source
+    });
+  }
   function showSlots() {
     slotbar.replaceChildren(...Array.from({ length: 10 }, (_, index) => {
       const number = index + 1;
@@ -685,9 +749,14 @@ function questionEditor(code, run, onError) {
     image.set(match?.imagePath ?? null);
     audio.set(match?.audioPath ?? null);
     showSlots();
+    notifyPreview();
   }
   category.select.addEventListener('change', loadQuestion);
   position.select.addEventListener('change', loadQuestion);
+  form.addEventListener('input', event => {
+    if (![category.select, position.select].includes(event.target) && event.target.type !== 'file') notifyPreview();
+  });
+  correct.select.addEventListener('change', notifyPreview);
   form.addEventListener('submit', async event => {
     event.preventDefault();
     const question = { category: Number(category.select.value), position: Number(position.select.value),
@@ -704,18 +773,18 @@ function questionEditor(code, run, onError) {
   });
   return {
     section,
+    dispose() { image.dispose(); audio.dispose(); },
     update(room) {
-      const firstLoad = !questions.length;
       questions = room.questions;
       section.hidden = room.phase !== 'lobby' || room.practice;
       summary.textContent = questions.filter(q => q.published).length + ' de 40 preguntas publicadas';
-      if (firstLoad && questions.length && !section.open) loadQuestion();
+      if (!initialized) { initialized = true; loadQuestion(); }
       else showSlots();
     }
   };
 }
 
-function settingsEditor(run) {
+function settingsEditor(run, onPreview) {
   const title = field('Nombre de la partida', { maxlength: '80', required: '' });
   const countdown = numberField('Cuenta atrás inicial', 3, 15, 5);
   const reveal = numberField('Segundos del resultado', 3, 30, 9);
@@ -729,11 +798,13 @@ function settingsEditor(run) {
     el('button', { type: 'submit', class: 'primary' }, 'Guardar configuración'));
   const section = el('details', { class: 'admin-section' }, el('summary', {}, 'Configuración de la partida'), form);
   let initialized = false;
-  form.addEventListener('submit', event => {
-    event.preventDefault();
-    run('settings', { title: title.input.value, countdown: Number(countdown.input.value), reveal: Number(reveal.input.value),
+  const values = () => ({ title: title.input.value, countdown: Number(countdown.input.value), reveal: Number(reveal.input.value),
       ranking: Number(ranking.input.value), podium: Number(podium.input.value), tie_observation: Number(tieObservation.input.value),
       tie_answer: Number(tieAnswer.input.value), duel: Number(duel.input.value) });
+  form.addEventListener('input', () => onPreview(values()));
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    run('settings', values());
   });
   return { section, update(room) {
     section.hidden = room.phase !== 'lobby';
@@ -747,19 +818,163 @@ function settingsEditor(run) {
     tieObservation.input.value = String(room.tieObservation ?? 8);
     tieAnswer.input.value = String(room.tieAnswer ?? 15);
     duel.input.value = String(room.duel ?? 8);
+    onPreview(values());
   } };
+}
+
+function tvPreview() {
+  const stages = [
+    ['countdown', 'Cuenta atrás'], ['observation', 'Imagen'], ['question_open', 'Pregunta'],
+    ['reveal', 'Resultado'], ['ranking', 'Clasificación'], ['category_podium', 'Podio'], ['final_podium', 'Final']
+  ];
+  const example = [
+    { place: 1, name: 'Noa', avatar: 'reno', points: 550 },
+    { place: 2, name: 'Alex', avatar: 'pinguino', points: 500 },
+    { place: 3, name: 'Dani', avatar: 'regalo', points: 450 },
+    { place: 4, name: 'Mar', avatar: 'arbol', points: 400 }
+  ];
+  const title = el('h3', { class: 'preview-title' });
+  const timer = p('', { class: 'live-clock' });
+  const screen = el('div', { class: 'preview-screen-body' });
+  const stageSelector = el('select', {}, ...stages.map(([value, name]) => el('option', { value }, name)));
+  const play = button('Ensayar secuencia', toggle, 'secondary');
+  const options = el('div', { class: 'preview-controls' }, el('label', { class: 'field' }, 'Momento de la partida', stageSelector), play);
+  const mode = p('Vista previa de TV', { class: 'preview-label' });
+  const rules = p('', { class: 'preview-timing' });
+  const panel = el('section', { class: 'studio-preview', 'aria-label': 'Vista previa de la pantalla de TV' },
+    mode, options, el('div', { class: 'preview-screen' }, title, timer, screen), rules);
+  let settings = {};
+  let question;
+  let room;
+  let demoStage = 'question_open';
+  let playing = false;
+  let deadline = 0;
+  let interval;
+  let screenKey;
+  let signature;
+
+  function seconds(stage) {
+    return {
+      countdown: settings.countdown, observation: question?.hasImage ? question.imageSeconds : 0,
+      question_open: question?.duration, reveal: settings.reveal, ranking: settings.ranking,
+      category_podium: settings.podium, final_podium: 0
+    }[stage] ?? 0;
+  }
+  function stop() {
+    clearInterval(interval);
+    playing = false;
+    play.textContent = 'Ensayar secuencia';
+  }
+  function tick() {
+    const remaining = Math.max(0, Math.ceil((deadline - performance.now()) / 1000));
+    timer.textContent = remaining ? String(remaining) : '';
+    if (remaining) return;
+    const next = stages.slice(stages.findIndex(([value]) => value === demoStage) + 1)
+      .find(([value]) => value !== 'observation' || seconds(value) > 0);
+    if (next) setStage(next[0]);
+    else stop();
+  }
+  function selectMedia(content, source, kind) {
+    if (!source) return;
+    void source().then(url => {
+      if (!content.isConnected || !url) return;
+      if (kind === 'image') {
+        content.append(el('img', { src: url, alt: 'Imagen de la ronda', class: 'quiz-image' }));
+        return;
+      }
+      const clip = el('audio', { src: url, controls: '', preload: 'metadata', 'aria-label': 'Escuchar el clip de la pregunta' });
+      const start = question.audioStart;
+      const end = start + (question.audioSeconds || question.duration);
+      clip.addEventListener('loadedmetadata', () => { clip.currentTime = Math.min(start, clip.duration); });
+      clip.addEventListener('play', () => { if (clip.currentTime < start || clip.currentTime >= end) clip.currentTime = start; });
+      clip.addEventListener('timeupdate', () => { if (clip.currentTime >= end) clip.pause(); });
+      content.append(clip);
+    }).catch(() => { if (content.isConnected) content.append(p('No se pudo cargar el archivo en la vista previa.')); });
+  }
+  function render() {
+    if (!room) return;
+    const demo = room.phase === 'lobby' && !room.archivedAt;
+    mode.textContent = demo ? 'Vista previa de TV · Simulación privada' : 'Pantalla de TV';
+    options.hidden = !demo;
+    title.textContent = (demo ? settings.title : room.title)?.trim() || 'El Gran Concurso de Navidad';
+    screen.querySelector('audio')?.pause();
+    if (!demo) {
+      stop();
+      timer.textContent = room.remainingMs > 0 ? String(Math.ceil(room.remainingMs / 1000)) : '';
+      rules.textContent = '';
+      const content = room.phase === 'lobby' ? p('Sala archivada.') : gameDisplay(room);
+      screen.replaceChildren(content);
+      if (room.phase === 'observation' || room.question?.hasImage || room.question?.hasAudio) {
+        const media = el('div', { class: 'question-media' });
+        content.prepend(media);
+        showTvMedia(media, room, room.code, screenKey, false, rules);
+      }
+      return;
+    }
+    stageSelector.value = demoStage;
+    const secondsInStage = seconds(demoStage);
+    if (!playing) timer.textContent = secondsInStage ? String(secondsInStage) : '';
+    rules.textContent = demoStage === 'ranking' || demoStage.endsWith('podium') ? 'Clasificación con jugadores de ejemplo.' : '';
+    let content;
+    if (question && ['question_open', 'reveal'].includes(demoStage)) {
+      const revealed = demoStage === 'reveal';
+      content = gameDisplay({
+        phase: demoStage, question: { ...question, correct: revealed ? question.correct : null },
+        votes: revealed ? { A: 5, B: 3, C: 1, D: 1 } : null
+      });
+      if (revealed) rules.textContent = 'El gráfico muestra votos de ejemplo.';
+      if (!revealed && ((question.hasImage && !question.imageSeconds) || question.hasAudio)) {
+        const media = el('div', { class: 'question-media' });
+        content.prepend(media);
+        if (question.hasImage && !question.imageSeconds) selectMedia(media, question.imageSource, 'image');
+        if (question.hasAudio) selectMedia(media, question.audioSource, 'audio');
+      }
+    } else {
+      content = gameDisplay({ phase: demoStage, ranking: ['ranking', 'category_podium', 'final_podium'].includes(demoStage) ? example : null });
+      if (demoStage === 'observation') {
+        if (question?.hasImage) selectMedia(content, question.imageSource, 'image');
+        else content.append(p('Selecciona una imagen en el editor para verla aquí.'));
+      }
+    }
+    screen.replaceChildren(content);
+  }
+  function setStage(stage) {
+    demoStage = stage;
+    deadline = performance.now() + seconds(stage) * 1000;
+    render();
+    if (playing) tick();
+  }
+  function toggle() {
+    if (playing) { stop(); render(); return; }
+    playing = true;
+    play.textContent = 'Detener ensayo';
+    interval = setInterval(tick, 100);
+    setStage('countdown');
+  }
+  stageSelector.addEventListener('change', () => { stop(); setStage(stageSelector.value); });
+  return {
+    panel,
+    stop,
+    question(value) { question = value; render(); },
+    settings(value) { settings = value; render(); },
+    update(value) {
+      room = value;
+      screenKey = value.screenKey;
+      const key = JSON.stringify([value.phase, value.archivedAt, value.question, value.ranking, value.votes, value.tie]);
+      if (key !== signature) { signature = key; render(); }
+      if (value.phase !== 'lobby') timer.textContent = value.remainingMs > 0 ? String(Math.ceil(value.remainingMs / 1000)) : '';
+    }
+  };
 }
 
 function controlScreen(code, presenter) {
   const status = notification();
   const toolbar = el('div', { class: 'actions' });
-  const display = el('div');
   const people = el('div');
-  const clockLabel = p('', { class: 'live-clock' });
-  const clock = liveClock(clockLabel);
+  const preview = tvPreview();
   const read = () => api('admin/control', { code, operation: 'state' });
-  const editor = questionEditor(code, run, onError);
-  const settings = settingsEditor(run);
+  const editor = questionEditor(code, run, onError, preview.question);
+  const settings = settingsEditor(run, preview.settings);
   let busy = false;
   let version = 0;
   let previous;
@@ -784,8 +999,16 @@ function controlScreen(code, presenter) {
     if (error.code === 'SESSION_EXPIRED' || error.code === 'ADMIN_REQUIRED') return adminLogin(explain(error));
     status.textContent = explain(error);
   }
+  async function remove(room) {
+    if (busy || !confirmDelete(room)) return;
+    busy = true;
+    version++;
+    try { await api('admin/delete', room); location.href = page({ vista: 'admin' }); }
+    catch (error) { onError(error); }
+    finally { busy = false; }
+  }
   function update(room) {
-    clock.set(room.remainingMs);
+    preview.update(room);
     const { remainingMs, ...snapshot } = room;
     const signature = JSON.stringify(snapshot);
     if (signature === previous) return;
@@ -820,24 +1043,26 @@ function controlScreen(code, presenter) {
       actions.push(button(room.audioOn ? 'Silenciar TV' : 'Activar audio TV', () => run('audio'), 'secondary'));
       if (['lobby', 'final_podium'].includes(room.phase)) actions.push(button('Archivar sala', () => run('archive'), 'secondary'));
     }
+    if (canDelete(room)) actions.push(button('Borrar sala', () => remove(room), 'danger'));
     toolbar.replaceChildren(...actions);
-    display.replaceChildren(room.phase === 'lobby'
-      ? p((room.archivedAt ? 'Sala archivada' : room.publishedAt ? 'Sala publicada' : 'Borrador privado') + ' · ' + (room.practice ? 'Prueba de 4 preguntas' :
-        room.questions.filter(q => q.published).length + ' de 40 preguntas listas'))
-      : gameDisplay(room));
     people.replaceChildren(p(readySummary(room)), el('ul', { class: 'roster' }, ...roster(room.players)));
     editor.update(room);
     settings.update(room);
     if (room.archivedAt) editor.section.hidden = settings.section.hidden = true;
   }
   editor.section.hidden = true;
+  editor.section.open = true;
   settings.section.hidden = true;
-  show(panel('Control de partida', p('Sala ' + code + ' · Presentador ' + presenter),
-    toolbar, status, clockLabel, display, people, settings.section, editor.section));
+  show(el('section', { class: 'panel studio' }, el('h1', {}, 'Control de partida'),
+    p('Sala ' + code + ' · Presentador ' + presenter), toolbar, status,
+    el('div', { class: 'studio-grid' }, preview.panel,
+      el('aside', { class: 'studio-editor', 'aria-label': 'Configuración de la sala' }, settings.section, editor.section, people))));
   read().then(update, onError);
-  liveWatch(async () => ({ version, room: await read() }), result => {
+  watch(async () => ({ version, room: await read() }), result => {
     if (!busy && result.version === version) update(result.room);
-  }, onError, 1000, clock);
+  }, onError, 1000);
+  const stop = stopWatching;
+  stopWatching = () => { stop(); preview.stop(); editor.dispose(); };
 }
 
 function enterAdmin(games, presenter) {

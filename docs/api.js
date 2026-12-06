@@ -21,6 +21,7 @@ const errorMessages = {
   AVATAR_TAKEN: 'Alguien acaba de elegir ese avatar. Escoge otro.',
   ROOM_NOT_PUBLISHED: 'Esta sala todavía está en borrador.',
   ROOM_ARCHIVED: 'Recupera esta sala del archivo para editarla.',
+  GAME_IN_PROGRESS: 'La partida está en curso. Puedes borrarla cuando termine.',
   INVALID_MEDIA: 'El archivo no pertenece a esta sala o su formato no es compatible.',
   INVALID_SETTINGS: 'Revisa los tiempos y el título de la partida.',
   INVALID_ANSWER: 'Elige una de las cuatro letras.'
@@ -180,6 +181,8 @@ export async function api(action, input = {}) {
     }
     case 'admin/create':
       return rpc('navidad_create_game', {}, presenterToken());
+    case 'admin/delete':
+      return rpc('navidad_delete_game', { room_code: roomCode(input.code), screen_key: input.screenKey }, presenterToken());
     case 'admin/logout':
       sessionStorage.removeItem(sessionKey);
       return;

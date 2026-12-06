@@ -361,3 +361,44 @@ main { position: relative; }
 .tie-board span { display: grid; place-items: center; width: clamp(2.1rem, 8vw, 5rem); aspect-ratio: 1; background: #f8efda; border-radius: .4rem; color: #1c382b; font-size: clamp(1.15rem, 4vw, 3rem); }
 .tie-answers .answer { font-size: clamp(1rem, 3vw, 2rem); }
 .winner-banner { color: #ffdb86; font: 800 clamp(1.65rem, 5vw, 3.8rem)/1.15 Georgia, serif; text-align: center; margin: 0 0 .45rem; text-wrap: balance; text-shadow: 0 4px 24px #dca5395c; }
+
+.danger { color: #ffd2c9; background: #522d2a; border-color: #bf756e; }
+.studio { width: min(100%, 1640px); padding: clamp(16px, 2.4vw, 40px); }
+.studio-grid { display: grid; align-items: start; gap: clamp(14px, 2vw, 30px); }
+.studio-preview, .studio-editor { min-width: 0; }
+.studio-editor .admin-section { margin: 0 0 14px; }
+.studio-editor form { max-width: none; }
+.studio-editor .media-row { grid-template-columns: minmax(0, 1fr); }
+.studio-editor input[type="checkbox"] { width: auto; min-height: 0; }
+.studio-editor .field, .studio-editor .media-field { min-width: 0; overflow-wrap: anywhere; }
+.preview-label { color: #f7d391; font-weight: 750; margin: 0 0 .5rem; }
+.preview-controls { display: flex; flex-wrap: wrap; align-items: end; gap: .55rem; margin-bottom: .65rem; }
+.preview-controls label { flex: 1 1 12rem; }
+.preview-screen {
+  container-type: inline-size;
+  min-height: 250px;
+  padding: clamp(14px, 2vw, 30px);
+  border: 1px solid #e8ca7460;
+  border-radius: 17px;
+  background: linear-gradient(160deg, #17392de8, #0d251fef), url('./assets/bosque-navidad.webp') center / cover;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.preview-title { font: 650 clamp(1.2rem, 5cqi, 2.9rem)/1.15 Georgia, serif; margin: 0 0 .65rem; text-wrap: balance; }
+.preview-screen .live-clock { font-size: clamp(1.55rem, 7cqi, 3.1rem); line-height: 1; margin: 0 0 .55rem; }
+.preview-screen .game-display { margin: 0; }
+.preview-screen .question-title { font-size: clamp(1.15rem, 4.7cqi, 2.45rem); }
+.preview-screen .tv-answers .answer { font-size: clamp(.85rem, 3.2cqi, 1.4rem); min-height: 52px; }
+.preview-screen .podium { min-height: 0; gap: .4rem; margin-top: .5rem; }
+.preview-screen .podium-card { padding: .4rem; min-height: 105px; }
+.preview-screen .podium-order-1 { min-height: 125px; }
+.preview-screen .podium .portrait { --portrait-size: clamp(26px, 11cqi, 76px); }
+.preview-screen .podium-name, .preview-screen .podium-score { font-size: clamp(.73rem, 3.1cqi, 1.15rem); }
+.preview-screen .quiz-image { max-height: min(29vh, 280px); }
+.preview-screen .question-media { margin-block: .4rem; }
+.preview-timing { font-size: .87rem; margin: .4rem 0 0; }
+.preview-timing:empty { display: none; }
+@media (min-width: 950px) {
+  .studio-grid { grid-template-columns: minmax(0, 1.52fr) minmax(345px, 1fr); }
+  .studio-preview { position: sticky; top: 10px; max-height: calc(100dvh - 20px); overflow: auto; padding: 3px; }
+}
