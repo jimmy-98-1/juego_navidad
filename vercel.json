@@ -1,0 +1,15 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "api/contest.js": { "includeFiles": "public/**" }
+  },
+  "rewrites": [
+    { "source": "/", "destination": "/api/contest?__concurso_route=/" },
+    { "source": "/jugar", "destination": "/api/contest?__concurso_route=/jugar" },
+    { "source": "/tv", "destination": "/api/contest?__concurso_route=/tv" },
+    { "source": "/admin", "destination": "/api/contest?__concurso_route=/admin" },
+    { "source": "/:asset(app\\.js|qr\\.js|style\\.css)", "destination": "/api/contest?__concurso_route=/:asset" },
+    { "source": "/api/:route(status|lobby|player|join|tv)", "destination": "/api/contest?__concurso_route=/api/:route" },
+    { "source": "/api/admin/:route(login|logout|games|create)", "destination": "/api/contest?__concurso_route=/api/admin/:route" }
+  ]
+}
