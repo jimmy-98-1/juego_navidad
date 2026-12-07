@@ -184,6 +184,9 @@ export async function api(action, input = {}) {
     case 'admin/create':
       return rpc('navidad_create_game', {}, presenterToken());
     case 'admin/rehearsal':
+      if (input.from) return rpc('navidad_publish_rehearsal_from', {
+        room_code: roomCode(input.code), from_category: input.from.category, from_position: input.from.position
+      }, presenterToken());
       return rpc('navidad_publish_rehearsal', { room_code: roomCode(input.code) }, presenterToken());
     case 'admin/reopen-rehearsal':
       return rpc('navidad_reopen_rehearsal', { room_code: roomCode(input.code), edit_settings: Boolean(input.edit) }, presenterToken());

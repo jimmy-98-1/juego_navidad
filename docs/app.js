@@ -1,5 +1,5 @@
 import { roomQr } from './qr.js';
-import { api } from './api.js?v=gala1';
+import { api } from './api.js?v=funcion1';
 
 const root = document.querySelector('#app');
 const params = new URLSearchParams(location.search);
@@ -238,8 +238,18 @@ function joined(code, player) {
     if (pending) return;
     pending = true;
     version++;
+    if (data.choice) {
+      answerButtons.forEach((control, index) => {
+        control.disabled = true;
+        if (letters[index] === data.choice) control.classList.add('answer-pending');
+      });
+      status.textContent = 'Guardando respuesta…';
+    }
     try { update(await api(action, { code, ...data })); }
-    catch (error) { status.textContent = explain(error); }
+    catch (error) {
+      if (data.choice) snapshot = undefined;
+      status.textContent = error.code ? explain(error) : 'Reconectando… Comprobaremos si se guardó tu respuesta.';
+    }
     finally { pending = false; }
   }
   function update(state) {
@@ -302,7 +312,7 @@ function joined(code, player) {
     if (!pending && version === response.version) update(response.state);
   }, error => {
     if (error.code === 'NOT_JOINED') joinForm(code);
-    else status.textContent = explain(error);
+    else status.textContent = error.code ? explain(error) : 'Reconectando…';
   }, () => roomPollDelay(visiblePhase), clock);
 }
 
@@ -402,6 +412,28 @@ function joinCard(code) {
   return el('div', { class: 'join-card' }, qr, address);
 }
 
+function treeLights(players = [], opening = false) {
+  const ready = players.filter(player => player.ready && player.online !== false);
+  return el('div', { class: 'contest-tree' + (opening ? ' tree-opening' : ''), 'aria-hidden': 'true' },
+    el('span', { class: 'tree-star' }, '✦'), el('span', { class: 'tree-shape' }),
+    el('div', { class: 'tree-lights' }, ...Array.from({ length: 12 }, (_, i) =>
+      el('span', { class: ready[i] ? 'tree-light lit' : 'tree-light' }, ...(ready[i] ? [emoji(ready[i].avatar)] : [])))));
+}
+
+function ringChime(audio, frequency, volume) {
+  const start = audio.currentTime;
+  const tone = audio.createOscillator();
+  const gain = audio.createGain();
+  tone.type = 'sine';
+  tone.frequency.value = frequency;
+  gain.gain.setValueAtTime(.001, start);
+  gain.gain.exponentialRampToValueAtTime(volume, start + .025);
+  gain.gain.exponentialRampToValueAtTime(.001, start + .48);
+  tone.connect(gain).connect(audio.destination);
+  tone.start(start);
+  tone.stop(start + .5);
+}
+
 async function tvScreen() {
   const code = params.get('sala')?.trim().toUpperCase();
   const token = location.hash.slice(1);
@@ -417,21 +449,17 @@ async function tvScreen() {
   const lobbyCount = p('', { class: 'count' });
   const lobbyRoster = el('ul', { class: 'roster' });
   const lobbyReady = el('progress', { max: '1', value: '0', 'aria-label': 'Participantes listos' });
+  const lobbyTree = el('div', { class: 'tv-tree-lights' });
   let lobbyScreen;
+  let ornaments;
   const read = () => api('tv', { code, token });
   let previous;
   let audio;
   const tvClip = el('audio');
   let state;
   const clock = liveClock(clockLabel, seconds => {
-    if (!audio || !state?.audioOn || state.phase !== 'countdown' || !seconds) return;
-    const tone = audio.createOscillator();
-    const gain = audio.createGain();
-    gain.gain.value = 0.06;
-    tone.frequency.value = seconds === 1 ? 740 : 440;
-    tone.connect(gain).connect(audio.destination);
-    tone.start();
-    tone.stop(audio.currentTime + 0.15);
+    if (!audio || !state?.audioOn || state.phase !== 'countdown' || seconds < 1 || seconds > 3) return;
+    ringChime(audio, [0, 880, 660, 523][seconds], .075);
   });
   const enableAudio = button('Activar sonido en esta TV', async () => {
     try {
@@ -465,12 +493,17 @@ async function tvScreen() {
       const online = room.players.filter(player => player.online !== false).length;
       lobbyScreen ??= el('div', { class: 'tv-access tv-lobby' }, joinCard(code),
         el('div', { class: 'tv-lobby-side' },
-          el('div', { class: 'room-code' }, p('Código de sala'), el('strong', {}, code)), lobbyCount, lobbyReady, lobbyRoster));
+          el('div', { class: 'room-code' }, p('Código de sala'), el('strong', {}, code)), lobbyCount, lobbyReady, lobbyTree, lobbyRoster));
       const ready = room.players.filter(player => player.ready && player.online !== false).length;
       lobbyCount.textContent = online ? ready + ' de ' + online + ' listos' : 'Esperando a los jugadores';
       lobbyReady.max = online || 1;
       lobbyReady.value = ready;
       lobbyReady.hidden = !online;
+      const lights = room.players.filter(player => player.ready && player.online !== false).map(player => player.avatar).join(',');
+      if (ornaments !== lights) {
+        ornaments = lights;
+        lobbyTree.replaceChildren(treeLights(room.players));
+      }
       lobbyRoster.replaceChildren(...roster(room.players));
       if (!lobbyScreen.isConnected) body.replaceChildren(lobbyScreen);
     } else {
@@ -482,7 +515,10 @@ async function tvScreen() {
         showTvMedia(media, room, code, token, () => Boolean(audio && room.audioOn), message, tvClip);
       }
     }
-    if (newPhase) enterPhase(body);
+    if (newPhase) {
+      enterPhase(body);
+      if (audio && room.audioOn && room.phase === 'reveal') ringChime(audio, 698, .046);
+    }
   }
   surface.append(enableAudio, message);
   show(surface);
@@ -601,8 +637,14 @@ function rankingBoard(ranking, podium) {
 function gameDisplay(room) {
   const content = el('div', { class: 'game-display', 'data-scene': room.phase });
   const question = room.question;
+  if (room.phase === 'countdown') {
+    content.append(treeLights(room.players, true), el('h2', {}, 'El concurso está a punto de empezar'));
+    return content;
+  }
   if (room.phase === 'reveal' && question) return resultsDisplay(question, room.votes);
   if (question) {
+    const categoryNumber = categories.indexOf(question.category) + 1;
+    if (categoryNumber) content.dataset.category = String(categoryNumber);
     content.append(el('div', { class: 'question-meta' },
       el('span', {}, question.category), el('span', {}, 'Pregunta ' + question.position),
       ...(typeof question.points === 'number' ? [el('span', {}, question.points + ' puntos')] : [])),
@@ -838,6 +880,44 @@ function canStartWith(room, questions) {
   return room.rehearsal ? questions > 0 : questions === (room.practice ? 4 : 40);
 }
 
+function publishChecklist(openQuestion) {
+  const heading = el('summary', {}, 'Revisión antes de publicar');
+  const results = el('div', { class: 'publish-check-body' });
+  const panel = el('details', { class: 'publish-check' }, heading, results);
+  let lastQuestions;
+  return {
+    panel,
+    update(room) {
+      panel.hidden = room.phase !== 'lobby' || room.practice || room.rehearsal || Boolean(room.archivedAt);
+      if (panel.hidden) return;
+      const signature = JSON.stringify(room.questions);
+      if (signature === lastQuestions) return;
+      lastQuestions = signature;
+      const ready = room.questions.filter(q => q.published);
+      const topics = categories.map((name, index) => {
+        const category = index + 1;
+        const questions = ready.filter(q => q.category === category);
+        const positions = new Set(questions.map(q => q.position));
+        const missing = Array.from({ length: 10 }, (_, i) => i + 1).find(position => !positions.has(position));
+        return el('li', {}, el('strong', {}, name), statusPill(questions.length + '/10', missing ? 'draft' : 'live'),
+          ...(missing ? [button('Abrir pregunta ' + missing, () => openQuestion(category, missing), 'secondary')] : []));
+      });
+      const warnings = ready.flatMap(q => {
+        const notes = [];
+        if (q.category === 3 && !q.imagePath) notes.push('sin imagen');
+        if (q.category === 4 && !q.audioPath) notes.push('sin audio');
+        if (q.audioPath && q.responseSeconds <= audioReadSeconds) notes.push('el tiempo termina antes de que suene el audio');
+        if (!notes.length) return [];
+        const label = categories[q.category - 1] + ' · Pregunta ' + q.position + ' · ' + notes.join(' y ');
+        return [el('li', {}, button(label, () => openQuestion(q.category, q.position), 'secondary'))];
+      });
+      heading.textContent = 'Revisión antes de publicar · ' + ready.length + '/40 listas';
+      results.replaceChildren(el('ul', { class: 'publish-topics' }, ...topics),
+        ...(warnings.length ? [p('Avisos opcionales'), el('ul', { class: 'publish-warnings' }, ...warnings)] : []));
+    }
+  };
+}
+
 function confirmDelete(room) {
   return window.confirm('¿Borrar «' + room.title + '» (sala ' + room.code +
     ')? Se cerrarán sus enlaces y dejará de aparecer en el panel.');
@@ -920,7 +1000,7 @@ function editorGroup(title, ...children) {
   return el('fieldset', { class: 'editor-group' }, el('legend', {}, title), ...children);
 }
 
-function questionEditor(code, run, onError, onPreview) {
+function questionEditor(code, run, onError, onPreview, rehearseHere, createRehearsal) {
   const category = chooser('Categoría', categories.map((name, i) => [i + 1, name]),
     'Bloque en el que se juega la pregunta.');
   const position = chooser('Posición', Array.from({ length: 10 }, (_, i) => [i + 1, String(i + 1)]),
@@ -952,6 +1032,10 @@ function questionEditor(code, run, onError, onPreview) {
   const unsaved = p('', { class: 'editor-change', role: 'status' });
   const slotbar = el('div', { class: 'question-slots', 'aria-label': 'Posiciones de la categoría' });
   const save = el('button', { type: 'submit', class: 'primary' }, 'Guardar pregunta');
+  const rehearse = button('Ensayar aquí', rehearseHere, 'secondary');
+  const publishFrom = button('Publicar prueba desde aquí', () => createRehearsal({
+    category: Number(category.select.value), position: Number(position.select.value)
+  }), 'secondary');
   const form = el('form', { class: 'question-editor' },
     editorGroup('Ubicación', el('div', { class: 'editor-row' }, category.label, position.label), slotbar),
     editorGroup('Pregunta y respuestas', prompt.label,
@@ -959,7 +1043,8 @@ function questionEditor(code, run, onError, onPreview) {
     editorGroup('Imagen en la TV', image.section, imageMode.label, imageTime.label),
     editorGroup('Audio en la TV', audio.section, audioFrom.label, audioMode.label, audioLength.label),
     el('label', { class: 'publish-option' }, published, el('span', {}, 'Pregunta lista para jugar',
-      el('small', { class: 'field-help' }, 'Incluye esta pregunta al publicar la sala. Puedes guardar una pregunta incompleta como borrador.'))), unsaved, save);
+      el('small', { class: 'field-help' }, 'Incluye esta pregunta al publicar la sala. Puedes guardar una pregunta incompleta como borrador.'))), unsaved,
+    el('div', { class: 'actions editor-actions' }, save, rehearse, publishFrom));
   const section = el('details', { class: 'admin-section' }, el('summary', {}, 'Banco de preguntas'), summary, form);
   let questions = [];
   let initialized = false;
@@ -985,6 +1070,7 @@ function questionEditor(code, run, onError, onPreview) {
     imageTime.label.hidden = imageTime.input.disabled = imageMode.select.value !== 'timed';
     audioLength.label.hidden = audioLength.input.disabled = audioMode.select.value !== 'timed';
     const categoryId = Number(category.select.value);
+    publishFrom.disabled = edited || !questions.some(q => q.published && q.category === categoryId && q.position === Number(position.select.value));
     onPreview({
       category: categories[categoryId - 1], position: Number(position.select.value),
       prompt: prompt.input.value.trim() || 'Escribe tu pregunta en el editor',
@@ -1063,13 +1149,29 @@ function questionEditor(code, run, onError, onPreview) {
   });
   return {
     section,
+    open(categoryId, questionPosition) {
+      if (category.select.value === String(categoryId) && position.select.value === String(questionPosition)) {
+        return true;
+      }
+      if (!confirmDiscard()) return false;
+      category.select.value = String(categoryId);
+      position.select.value = String(questionPosition);
+      loadQuestion();
+      return true;
+    },
+    focus() { prompt.input.focus(); },
     dispose() { image.dispose(); audio.dispose(); window.removeEventListener('beforeunload', beforeLeave); },
     update(room) {
       questions = room.questions;
       section.hidden = room.phase !== 'lobby' || room.practice;
+      publishFrom.hidden = room.practice || room.rehearsal;
       summary.textContent = questions.filter(q => q.published).length + (room.rehearsal ? ' preguntas listas para la prueba' : ' de 40 preguntas listas para jugar');
       if (!initialized) { initialized = true; loadQuestion(); }
-      else showSlots();
+      else {
+        showSlots();
+        publishFrom.disabled = edited || !questions.some(q => q.published &&
+          q.category === Number(category.select.value) && q.position === Number(position.select.value));
+      }
     }
   };
 }
@@ -1257,15 +1359,20 @@ function tvPreview() {
   }
   function toggle() {
     if (playing) { stop(); render(); return; }
+    playFrom('countdown');
+  }
+  function playFrom(stage) {
+    stop();
     playing = true;
     play.textContent = 'Detener ensayo';
-    setStage('countdown');
+    setStage(stage);
   }
   stageSelector.addEventListener('change', () => { stop(); setStage(stageSelector.value); });
   device.select.addEventListener('change', render);
   return {
     panel,
     stop,
+    rehearseHere() { playFrom('question_open'); },
     question(value) { question = value; render(); },
     settings(value) { settings = value; render(); },
     update(value) {
@@ -1286,7 +1393,10 @@ function controlScreen(code, presenter) {
   const stateTag = el('div', { class: 'studio-state' });
   const preview = tvPreview();
   const read = () => api('admin/control', { code, operation: 'state' });
-  const editor = questionEditor(code, run, onError, preview.question);
+  const editor = questionEditor(code, run, onError, preview.question, preview.rehearseHere, publishRehearsal);
+  const checklist = publishChecklist((category, position) => {
+    if (editor.open(category, position)) { showSection('questions'); editor.focus(); }
+  });
   const settings = settingsEditor(run, preview.settings);
   editor.section.id = 'studio-questions';
   settings.section.id = 'studio-settings';
@@ -1358,12 +1468,12 @@ function controlScreen(code, presenter) {
     catch (error) { onError(error); }
     finally { busy = false; }
   }
-  async function publishRehearsal() {
+  async function publishRehearsal(from) {
     if (busy) return;
     busy = true;
     version++;
     try {
-      const rehearsal = await api('admin/rehearsal', { code });
+      const rehearsal = await api('admin/rehearsal', { code, from });
       location.href = page({ vista: 'control', sala: rehearsal.code });
     } catch (error) { onError(error); }
     finally { busy = false; }
@@ -1412,7 +1522,7 @@ function controlScreen(code, presenter) {
         actions.unshift(publish);
       }
       if (!room.rehearsal && !room.practice) {
-        const rehearsal = button('Publicar prueba', publishRehearsal, complete ? 'secondary' : 'primary');
+        const rehearsal = button('Publicar prueba', () => publishRehearsal(), complete ? 'secondary' : 'primary');
         rehearsal.disabled = ready === 0;
         if (complete) actions.push(rehearsal);
         else actions.unshift(rehearsal);
@@ -1447,6 +1557,7 @@ function controlScreen(code, presenter) {
     people.replaceChildren(el('h2', {}, 'Jugadores'), p(readySummary(room)),
       ...(room.players.length ? [el('ul', { class: 'roster' }, ...roster(room.players))] : [p('Todavía no hay jugadores en esta sala.')]));
     editor.update(room);
+    checklist.update(room);
     settings.update(room);
     if (room.archivedAt || (room.rehearsal && room.publishedAt)) editor.section.hidden = settings.section.hidden = true;
     const canEdit = !editor.section.hidden || !settings.section.hidden;
@@ -1464,7 +1575,8 @@ function controlScreen(code, presenter) {
     el('div', {}, p('Sala ' + code + ' · Presentador ' + presenter, { class: 'room-code-line' }),
       el('h1', {}, 'Control de partida')), stateTag), toolbar, roomNote, status,
     el('div', { class: 'studio-grid' }, preview.panel,
-      el('aside', { class: 'studio-editor', 'aria-label': 'Configuración de la sala' }, sectionNav, settings.section, editor.section, people))));
+      el('aside', { class: 'studio-editor', 'aria-label': 'Configuración de la sala' },
+        sectionNav, checklist.panel, settings.section, editor.section, people))));
   read().then(update, onError);
   watch(async () => ({ version, room: await pollRoom() }), result => {
     if (!busy && result.version === version) update(result.room);

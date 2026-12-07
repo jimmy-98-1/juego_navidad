@@ -765,7 +765,7 @@ body { background-color: #102a23; }
   font-size: .87rem; background: transparent; color: #e8eae0;
 }
 .studio-tab[aria-pressed="true"] { color: #1c3025; background: #ffdb91; }
-.studio-editor > :is(details, .studio-players):not(.studio-pane-active) { display: none; }
+.studio-editor > :is(.admin-section, .studio-players):not(.studio-pane-active) { display: none; }
 .studio-players { border: 1px solid var(--line); background: #102d25; padding: 1rem; border-radius: var(--round); }
 .studio-players h2 { margin-bottom: .35rem; }
 .editor-change { border-radius: 8px; background: #fff0c8; color: #483915 !important; padding: .4rem .65rem; font-size: .83rem; font-weight: 730; margin: 0; }
@@ -852,3 +852,62 @@ body { background-color: #102a23; }
   .winner-sparks span:nth-child(2n) { animation-delay: 235ms; align-self: flex-end; color: #b7ead2; }
   .winner-sparks span:nth-child(3n) { animation-delay: 320ms; align-self: flex-start; }
 }
+
+/* Readiness and countdown */
+.contest-tree {
+  position: relative; isolation: isolate; width: min(100%, 200px);
+  height: 170px; margin: .25rem auto .5rem; display: grid; place-items: center;
+}
+.tree-shape {
+  position: absolute; inset: 20px 8% 0;
+  background: linear-gradient(160deg,#2c755c,#204e42 65%,#102d23);
+  clip-path: polygon(50% 0,68% 28%,61% 28%,81% 54%,72% 54%,100% 89%,56% 89%,56% 100%,44% 100%,44% 89%,0 89%,28% 54%,19% 54%,39% 28%,32% 28%);
+}
+.tree-star { position: absolute; top: -.24rem; left: 50%; translate: -50% 0; z-index: 1; color: #a89465; font-size: 2rem; }
+.tree-lights { position: absolute; inset: 36px 0 15px; display: grid; grid-template-columns: repeat(8, 1fr); align-content: space-evenly; justify-items: center; gap: .3rem .1rem; }
+.tree-light {
+  width: 7px; height: 7px; border-radius: 50%; align-self: center;
+  background: #d3b26e77; box-shadow: 0 0 0 1px #0e3c2c;
+}
+.tree-light.lit { width: auto; height: auto; box-shadow: 0 0 9px #f4cf8390; background: #f9d898; }
+.tree-light .portrait { --portrait-size: 24px; display: block; }
+.tree-light:nth-child(1) { grid-column: 4; }
+.tree-light:nth-child(3) { grid-column: 3; }
+.tree-light:nth-child(7) { grid-column: 2; }
+.tree-opening { width: min(100%, 272px); height: 190px; }
+.tree-opening .tree-star { color: #ffe294; text-shadow: 0 0 .45em #efb634aa; }
+.game-display[data-scene="countdown"] { text-align: center; }
+.game-display[data-category="1"] { --category-accent: #ffd992; }
+.game-display[data-category="2"] { --category-accent: #eea8bb; }
+.game-display[data-category="3"] { --category-accent: #a8ded0; }
+.game-display[data-category="4"] { --category-accent: #aaceff; }
+.game-display[data-category] .question-meta span:first-child { border-color: var(--category-accent); color: var(--category-accent); }
+.answer.answer-pending { opacity: 1; outline: 3px solid #ffdc8c; outline-offset: 3px; cursor: wait; }
+
+/* Publish checklist */
+.publish-check { margin: 0 0 .75rem; background: #15362c; border: 1px solid var(--line); border-radius: 12px; }
+.publish-check summary { padding: .68rem .8rem; color: #ffe2aa; font-size: .88rem; }
+.publish-check-body { padding: 0 .75rem .75rem; }
+.publish-check-body p { margin: .55rem 0 .3rem; font-size: .82rem; font-weight: 750; }
+.publish-topics, .publish-warnings { margin: 0; padding: 0; list-style: none; display: grid; gap: .35rem; }
+.publish-topics li { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; padding: .4rem; border-radius: 7px; background: #0d2b23; }
+.publish-topics li strong { flex: 1 1 120px; font-size: .79rem; }
+.publish-check .secondary { min-height: 34px; padding: .25rem .4rem; font-size: .76rem; }
+.editor-actions .secondary { color: #17362d; background: #e2eee4; border-color: #a1bba8; }
+.editor-actions > * { flex: 1 1 auto; }
+@keyframes star-brighten {
+  from { opacity: .35; transform: scale(.65); }
+  65% { opacity: 1; transform: scale(1.16); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes announce-correct { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+@keyframes correct-background { from { background: #102d26; border-color: #7fa89167; } to { background: #193d30; border-color: #9cdda4; } }
+@media (prefers-reduced-motion: no-preference) {
+  .tree-opening .tree-star { animation: star-brighten 740ms both ease-out; }
+  .tv .vote-row.vote-correct { animation: correct-background 300ms 550ms both; }
+  .tv .correct-tag { animation: announce-correct 270ms 560ms both ease-out; }
+}
+@media (max-width: 550px) {
+  .tv-tree-lights .contest-tree { height: 136px; }
+}
+
