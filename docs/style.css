@@ -402,3 +402,158 @@ main { position: relative; }
   .studio-grid { grid-template-columns: minmax(0, 1.52fr) minmax(345px, 1fr); }
   .studio-preview { position: sticky; top: 10px; max-height: calc(100dvh - 20px); overflow: auto; padding: 3px; }
 }
+
+:root {
+  --cranberry: #bd3659;
+  --midnight-blue: #2a61b2;
+  --candlelight: #f9c95d;
+  --pine-glass: #167965;
+  --soft-gold: #ffde95;
+}
+.masthead {
+  padding-block: 13px;
+  background: #0a211deb;
+  backdrop-filter: blur(12px);
+}
+.brand span {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid #f7d39172;
+  border-radius: 9px;
+  background: #70522954;
+}
+.panel { border-radius: 26px; }
+.primary { background: linear-gradient(175deg, #ffe1a0, #f8c46a); box-shadow: inset 0 -3px #8f611b48; }
+.secondary { background: #15362dbb; }
+.room { background: #0d2b24b0; }
+.studio {
+  background: linear-gradient(150deg, #153b32, #0d2721 70%);
+  border-color: #7a9c8260;
+}
+.studio h1 { font-size: clamp(2.15rem, 3.8vw, 3.5rem); margin-block-end: .25em; }
+.studio-editor .admin-section {
+  background: #f8f6ec;
+  color: #17362d;
+  border: 1px solid #fff9e2;
+  border-radius: 15px;
+  padding: clamp(12px, 1.4vw, 21px);
+}
+.studio-editor .admin-section form { gap: 14px; }
+.studio-editor .admin-section input:not([type="checkbox"]),
+.studio-editor .admin-section select {
+  background: #fffefa;
+  color: #17362d;
+  border: 1px solid #aebfb4;
+  min-width: 0;
+  min-height: 45px;
+  color-scheme: light;
+}
+.studio-editor .admin-section input::placeholder { color: #4c635b; }
+.studio-editor .admin-section :focus-visible { outline-color: #1c775c; }
+.studio-editor .admin-section .slot { background: #dcebe2; color: #17372d; }
+.studio-editor .admin-section .slot-ready { background: #177762; color: white; }
+.studio-editor .admin-section .slot-draft { background: #f7e5ad; color: #533c1d; }
+.studio-editor .admin-section .slot[aria-pressed="true"] { outline: 2px solid #1b7259; outline-offset: 2px; }
+.studio-editor .admin-section summary { font-size: 1.05rem; }
+.studio-editor .admin-section p { color: #435b51; }
+.editor-group {
+  display: grid;
+  gap: .75rem;
+  min-width: 0;
+  padding: .8rem;
+  border: 1px solid #d5ded2;
+  border-radius: 12px;
+  background: #fffdf6;
+}
+.editor-group legend { padding: 0 .35rem; color: #295e4d; font-weight: 790; }
+.editor-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.editor-answer { border-left: 4px solid var(--option-color); padding-inline-start: .4rem; }
+.editor-answer-a, .answer-a { --option-color: var(--cranberry); }
+.editor-answer-b, .answer-b { --option-color: var(--midnight-blue); }
+.editor-answer-c, .answer-c { --option-color: var(--candlelight); }
+.editor-answer-d, .answer-d { --option-color: var(--pine-glass); }
+.field-help { display: block; color: #435e51; font-size: .79rem; line-height: 1.35; font-weight: 500; }
+.publish-option {
+  display: flex;
+  align-items: flex-start;
+  gap: .55rem;
+  padding: .75rem;
+  border: 1px solid #c6dbcb;
+  border-radius: 11px;
+  background: #eaf3e9;
+  font-weight: 700;
+}
+.publish-option input { margin-top: .3em; accent-color: #16765e; }
+.studio-editor .media-field .actions { gap: .4rem; }
+.studio-editor .media-field .actions button { font-size: .82rem; min-height: 38px; padding: .3rem .55rem; }
+.preview-screen {
+  background: radial-gradient(ellipse at 50% 0%, #346451b0, #0a241dcc 68%), url('./assets/bosque-navidad.webp') center / cover;
+  border-color: #cfb77982;
+  box-shadow: inset 0 0 0 4px #081c1580, 0 12px 30px #0719145c;
+}
+.question-meta { display: flex; flex-wrap: wrap; justify-content: center; gap: .35rem; margin-block: .1rem .75rem; }
+.question-meta span {
+  padding: .24rem .55rem;
+  background: #173b32;
+  border: 1px solid #76a38f70;
+  border-radius: 999px;
+  color: #f5e1b5;
+  font-size: clamp(.74rem, 1.8vw, .95rem);
+  font-weight: 750;
+}
+.tv .question-title, .preview-screen .question-title {
+  margin: 0 auto .65rem;
+  max-width: 30ch;
+  line-height: 1.13;
+  text-wrap: balance;
+  color: #fff9e9;
+}
+.question-media:empty { display: none; }
+.tv .quiz-image { max-height: min(32vh, 500px); }
+.answer {
+  background: var(--option-color, #193c32);
+  color: #fff;
+  border: 1px solid #ffffff42;
+  border-radius: 13px;
+  box-shadow: inset 0 -5px #071a3352, 0 5px 13px #041b164a;
+}
+.answer-c { color: #382921; }
+.answer-mark {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 1.55em;
+  height: 1.55em;
+  font-size: 1.15em;
+  border-radius: .45em;
+  background: #111f3d37;
+}
+.answer-c .answer-mark { background: #fff6cf89; }
+.tv-answers .tv-option {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: center;
+  gap: .48rem;
+  text-align: left;
+  width: 100%;
+}
+.tv-letter { font-weight: 850; }
+.tv-answers .answer strong { overflow-wrap: anywhere; }
+.tv-answers .correct-answer { outline: 3px solid #ffe7b0; outline-offset: 2px; }
+.player-console { width: min(100%, 560px); padding: clamp(16px, 3vw, 35px); }
+.player-console h1 { font-size: clamp(1.7rem, 6vw, 2.45rem); margin-bottom: .45em; }
+.player-console .identity { margin-bottom: .75rem; padding: .45rem .7rem; border-radius: 12px; background: #0b241e; }
+.player-console .identity .portrait { --portrait-size: 52px; }
+.player-console .live-clock { text-align: center; margin-bottom: .3rem; line-height: 1; }
+.player-console .answer-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
+.player-console .answer { min-height: clamp(72px, 15dvh, 130px); gap: .4em; font-size: clamp(1.4rem, 7vw, 2.55rem); }
+.player-console .answer[aria-pressed="true"] { outline: 4px solid #ffe8ad; outline-offset: 2px; opacity: 1; }
+.player-console .answer:disabled { cursor: default; }
+.player-instruction { margin-bottom: .4rem; text-align: center; }
+.answer-confirmation { color: #deffe7; background: #12533f; text-align: center; font-weight: 700; border-radius: 8px; padding: .5rem; }
+@media (max-width: 390px) {
+  .studio-editor .editor-options { grid-template-columns: minmax(0, 1fr); }
+  .preview-screen .tv-option { gap: .3rem; }
+}
