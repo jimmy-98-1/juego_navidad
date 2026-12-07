@@ -1,5 +1,5 @@
 import { roomQr } from './qr.js';
-import { api } from './api.js?v=resultados1';
+import { api } from './api.js?v=pruebas2';
 
 const root = document.querySelector('#app');
 const params = new URLSearchParams(location.search);
@@ -57,19 +57,21 @@ function button(text, onClick, className = 'primary') {
 
 function liveClock(node, onTick = () => {}) {
   let deadline = 0;
+  let timer;
   const update = () => {
-    const seconds = Math.max(0, Math.ceil((deadline - performance.now()) / 1000));
+    clearTimeout(timer);
+    const remaining = Math.max(0, deadline - performance.now());
+    const seconds = Math.ceil(remaining / 1000);
     const text = seconds ? String(seconds) : '';
     if (node.textContent !== text) {
       node.textContent = text;
       onTick(seconds);
     }
-    return seconds;
+    if (seconds) timer = setTimeout(update, remaining - (seconds - 1) * 1000 + 2);
   };
-  const timer = setInterval(update, 100);
   return {
     set(milliseconds) { deadline = milliseconds > 0 ? performance.now() + milliseconds : 0; update(); },
-    stop() { clearInterval(timer); }
+    stop() { clearTimeout(timer); }
   };
 }
 
@@ -102,16 +104,28 @@ function watch(read, update, error, delay) {
   let active = true;
   let timer;
   let failures = 0;
+  let polling = false;
   function schedule() {
-    const interval = Math.min(delay * 2 ** failures, 15000);
+    const interval = typeof delay === 'function' ? delay() : delay;
+    const backedOff = Math.min(interval * 2 ** failures, 24000);
+    const idle = document.hidden ? Math.max(14000, backedOff) : backedOff;
     // Spread periodic requests out after a group joins at the same time.
-    timer = setTimeout(poll, interval + Math.random() * 500);
+    timer = setTimeout(poll, idle + Math.random() * 400);
   }
+  function onVisibility() {
+    clearTimeout(timer);
+    if (polling) return;
+    if (document.hidden) schedule();
+    else void poll();
+  }
+  document.addEventListener('visibilitychange', onVisibility);
   stopWatching = () => {
     active = false;
     clearTimeout(timer);
+    document.removeEventListener('visibilitychange', onVisibility);
   };
   async function poll() {
+    polling = true;
     try {
       const data = await read();
       failures = 0;
@@ -120,9 +134,15 @@ function watch(read, update, error, delay) {
       failures = Math.min(3, failures + 1);
       if (active) error(issue);
     }
+    polling = false;
     if (active) schedule();
   }
   schedule();
+}
+
+function roomPollDelay(phase) {
+  if (['paused', 'stopped', 'final_podium'].includes(phase)) return 5500;
+  return phase === 'lobby' ? 2300 : 1000;
 }
 
 function emoji(avatar) {
@@ -200,13 +220,15 @@ function joined(code, player) {
   }
   function update(state) {
     status.textContent = '';
-    const key = JSON.stringify([state.phase, state.ready, state.questionId, state.tieRoundId, state.tieEligible, state.selected, state.answerResult]);
+    const key = JSON.stringify([state.phase, state.publishedAt, state.ready, state.questionId, state.tieRoundId, state.tieEligible, state.selected, state.answerResult]);
     if (snapshot !== key) {
       snapshot = key;
       answerButtons = [];
       body.replaceChildren();
       if (state.phase === 'lobby') {
-        if (typeof state.ready !== 'boolean') {
+        if (state.rehearsal && !state.publishedAt) {
+          body.append(p('El presentador está configurando la prueba. Podrás continuar cuando la publique.'));
+        } else if (typeof state.ready !== 'boolean') {
           body.append(p('Estás dentro. Esperando al presentador.'));
         } else {
           const yes = button('Sí', () => send('ready', { ready: true }), 'ready-choice yes');
@@ -254,7 +276,10 @@ function joined(code, player) {
   update(player);
   liveWatch(read, response => {
     if (!pending && version === response.version) update(response.state);
-  }, error => { status.textContent = explain(error); }, 900, clock);
+  }, error => {
+    if (error.code === 'NOT_JOINED') joinForm(code);
+    else status.textContent = explain(error);
+  }, () => roomPollDelay(visiblePhase), clock);
 }
 
 function playerResult(result) {
@@ -363,6 +388,9 @@ async function tvScreen() {
   const heading = el('h1', {}, 'Bienvenido al Gran Concurso de Navidad');
   const clockLabel = p('', { class: 'live-clock' });
   const surface = el('section', { class: 'panel tv' }, heading, clockLabel, body);
+  const lobbyCount = p('', { class: 'count' });
+  const lobbyRoster = el('ul', { class: 'roster' });
+  let lobbyScreen;
   const read = () => api('tv', { code, token });
   let previous;
   let audio;
@@ -408,11 +436,12 @@ async function tvScreen() {
         return;
       }
       const online = room.players.filter(player => player.online !== false).length;
-      body.replaceChildren(el('div', { class: 'tv-access tv-lobby' }, joinCard(code),
+      lobbyScreen ??= el('div', { class: 'tv-access tv-lobby' }, joinCard(code),
         el('div', { class: 'tv-lobby-side' },
-          el('div', { class: 'room-code' }, p('Código de sala'), el('strong', {}, code)),
-          p(online === 1 ? '1 participante conectado' : online + ' participantes conectados', { class: 'count' }),
-          el('ul', { class: 'roster' }, ...roster(room.players)))));
+          el('div', { class: 'room-code' }, p('Código de sala'), el('strong', {}, code)), lobbyCount, lobbyRoster));
+      lobbyCount.textContent = online === 1 ? '1 participante conectado' : online + ' participantes conectados';
+      lobbyRoster.replaceChildren(...roster(room.players));
+      if (!lobbyScreen.isConnected) body.replaceChildren(lobbyScreen);
     } else {
       const screen = gameDisplay(room);
       body.replaceChildren(screen);
@@ -428,7 +457,7 @@ async function tvScreen() {
   show(surface);
   try { update(await read()); }
   catch (error) { message.textContent = explain(error); }
-  liveWatch(read, update, error => { message.textContent = explain(error); }, 1000, clock);
+  liveWatch(read, update, error => { message.textContent = explain(error); }, () => roomPollDelay(state?.phase), clock);
 }
 
 async function showTvMedia(target, room, code, token, soundAllowed, status, clip) {
@@ -665,6 +694,12 @@ function adminDashboard(games, presenter) {
     } catch (error) { onError(error); }
     finally { deleting = false; }
   }
+  async function reopen(room, edit) {
+    try {
+      await api('admin/reopen-rehearsal', { code: room.code, edit });
+      location.href = page({ vista: 'control', sala: room.code, ...(edit ? { editar: '1' } : {}) });
+    } catch (error) { onError(error); }
+  }
   function roomCard(room) {
     const controls = page({ vista: 'control', sala: room.code });
     const actions = [
@@ -686,6 +721,10 @@ function adminDashboard(games, presenter) {
       });
       start.disabled = !allReady(room) || !canStartWith(room, room.published);
       if (room.publishedAt) actions.unshift(start);
+    }
+    if (room.phase === 'stopped') {
+      actions.unshift(button('Volver al inicio', () => reopen(room, false)),
+        button('Configurar prueba', () => reopen(room, true), 'secondary'));
     }
     if (canDelete(room)) actions.push(button('Borrar sala', () => remove(room), 'danger'));
     return el('article', { class: 'room' }, el('h2', {}, room.title ?? 'Sala ' + room.code),
@@ -727,7 +766,7 @@ function adminDashboard(games, presenter) {
   update(games);
   watch(async () => ({ readVersion, rooms: await api('admin/games', {}) }), result => {
     if (!deleting && result.readVersion === readVersion) update(result.rooms);
-  }, onError, 1300);
+  }, onError, 4500);
 }
 
 function canDelete(room) {
@@ -935,7 +974,7 @@ function questionEditor(code, run, onError, onPreview) {
     dispose() { image.dispose(); audio.dispose(); },
     update(room) {
       questions = room.questions;
-      section.hidden = room.phase !== 'lobby' || room.practice || room.rehearsal;
+      section.hidden = room.phase !== 'lobby' || room.practice;
       summary.textContent = questions.filter(q => q.published).length + ' de 40 preguntas listas para jugar';
       if (!initialized) { initialized = true; loadQuestion(); }
       else showSlots();
@@ -967,7 +1006,7 @@ function settingsEditor(run, onPreview) {
     run('settings', values());
   });
   return { section, update(room) {
-    section.hidden = room.phase !== 'lobby' || room.rehearsal;
+    section.hidden = room.phase !== 'lobby';
     if (initialized) return;
     initialized = true;
     title.input.value = room.title;
@@ -1021,14 +1060,17 @@ function tvPreview() {
     }[stage] ?? 0;
   }
   function stop() {
-    clearInterval(interval);
+    clearTimeout(interval);
     playing = false;
     play.textContent = 'Ensayar secuencia';
   }
   function tick() {
     const remaining = Math.max(0, Math.ceil((deadline - performance.now()) / 1000));
     timer.textContent = remaining ? String(remaining) : '';
-    if (remaining) return;
+    if (remaining) {
+      interval = setTimeout(tick, Math.max(12, deadline - performance.now() - (remaining - 1) * 1000 + 2));
+      return;
+    }
     const next = stages[stages.findIndex(([value]) => value === demoStage) + 1];
     if (next) setStage(next[0]);
     else stop();
@@ -1051,7 +1093,7 @@ function tvPreview() {
   }
   function render() {
     if (!room) return;
-    const demo = room.phase === 'lobby' && !room.archivedAt && !room.rehearsal;
+    const demo = room.phase === 'lobby' && !room.archivedAt && (!room.rehearsal || !room.publishedAt);
     mode.textContent = demo ? 'Vista previa de TV · Simulación privada' : 'Pantalla de TV';
     options.hidden = !demo;
     title.textContent = (demo ? settings.title : room.title)?.trim() || 'El Gran Concurso de Navidad';
@@ -1107,7 +1149,6 @@ function tvPreview() {
     if (playing) { stop(); render(); return; }
     playing = true;
     play.textContent = 'Detener ensayo';
-    interval = setInterval(tick, 100);
     setStage('countdown');
   }
   stageSelector.addEventListener('change', () => { stop(); setStage(stageSelector.value); });
@@ -1119,7 +1160,7 @@ function tvPreview() {
     update(value) {
       room = value;
       screenKey = value.screenKey;
-      const key = JSON.stringify([value.phase, value.archivedAt, value.question, value.ranking, value.votes, value.tie]);
+      const key = JSON.stringify([value.phase, value.archivedAt, value.publishedAt, value.question, value.ranking, value.votes, value.tie]);
       if (key !== signature) { signature = key; render(); if (value.phase !== 'lobby') enterPhase(screen); }
       if (value.phase !== 'lobby') timer.textContent = value.remainingMs > 0 ? String(Math.ceil(value.remainingMs / 1000)) : '';
     }
@@ -1138,11 +1179,12 @@ function controlScreen(code, presenter) {
   let busy = false;
   let version = 0;
   let previous;
+  let currentPhase;
   async function run(operation, question) {
     if (busy) return;
     if (operation === 'start' && !window.confirm('¿Empezar la partida de la sala ' + code + '?')) return;
     if (operation === 'archive' && !window.confirm('¿Archivar esta sala? Se cerrará el acceso de nuevos jugadores.')) return;
-    if (operation === 'stop_rehearsal' && !window.confirm('¿Detener esta prueba? La sesión terminará en la TV y los móviles.')) return;
+    if (operation === 'stop_rehearsal' && !window.confirm('¿Detener esta prueba? Podrás volver al inicio o configurarla.')) return;
     busy = true;
     version++;
     try {
@@ -1179,7 +1221,19 @@ function controlScreen(code, presenter) {
     } catch (error) { onError(error); }
     finally { busy = false; }
   }
+  async function reopenRehearsal(edit) {
+    if (busy) return;
+    busy = true;
+    version++;
+    try {
+      update(await api('admin/reopen-rehearsal', { code, edit }));
+      if (edit) settings.section.open = true;
+      status.textContent = edit ? 'Prueba en borrador. Publícala cuando esté lista.' : 'Prueba de nuevo en la sala de espera.';
+    } catch (error) { onError(error); }
+    finally { busy = false; }
+  }
   function update(room) {
+    currentPhase = room.phase;
     preview.update(room);
     const { remainingMs, ...snapshot } = room;
     const signature = JSON.stringify(snapshot);
@@ -1189,7 +1243,9 @@ function controlScreen(code, presenter) {
     const actions = [link('Volver a salas', page({ vista: 'admin' })),
       link('Abrir pantalla TV', tvUrl(room), 'button secondary')];
     roomNote.textContent = room.rehearsal
-      ? 'Sala de prueba · Comparte su enlace o QR con los jugadores del ensayo.'
+      ? room.phase === 'stopped' ? 'Puedes regresar al inicio o despublicar la prueba para editarla.'
+        : room.publishedAt ? 'Sala de prueba · Comparte su enlace o QR con los jugadores del ensayo.'
+          : 'Prueba en borrador · Los jugadores podrán volver a entrar cuando la publiques.'
       : '';
     if (room.phase === 'lobby' && !room.archivedAt) {
       const start = button('Empezar partida', () => run('start'));
@@ -1199,13 +1255,11 @@ function controlScreen(code, presenter) {
       if (room.publishedAt) {
         actions.unshift(start);
         actions.push(link('Enlace de jugadores', page({ sala: code })));
-        if (!room.rehearsal) actions.push(button('Volver a borrador', () => run('unpublish'), 'secondary'));
+        actions.push(button('Volver a borrador', () => run('unpublish'), 'secondary'));
       } else {
-        if (!room.rehearsal) {
-          const publish = button('Publicar sala', () => run('publish'));
-          publish.disabled = !complete;
-          actions.unshift(publish);
-        }
+        const publish = button('Publicar sala', () => run('publish'));
+        publish.disabled = !complete;
+        actions.unshift(publish);
       }
       if (!room.rehearsal && !room.practice) {
         const rehearsal = button('Publicar prueba', publishRehearsal, complete ? 'secondary' : 'primary');
@@ -1223,6 +1277,10 @@ function controlScreen(code, presenter) {
         button('El objeto desaparecido', () => run('tie_start', { mode: 'missing' })));
     }
     if (room.phase === 'paused') actions.push(button('Reanudar', () => run('resume')));
+    if (room.phase === 'stopped') {
+      actions.unshift(button('Volver al inicio', () => reopenRehearsal(false)),
+        button('Configurar prueba', () => reopenRehearsal(true), 'secondary'));
+    }
     if ((room.rehearsal || room.practice) && !['lobby', 'final_podium', 'stopped'].includes(room.phase)) {
       actions.push(button('STOP · Detener prueba', () => run('stop_rehearsal'), 'danger'));
     }
@@ -1239,11 +1297,12 @@ function controlScreen(code, presenter) {
     people.replaceChildren(p(readySummary(room)), el('ul', { class: 'roster' }, ...roster(room.players)));
     editor.update(room);
     settings.update(room);
-    if (room.archivedAt) editor.section.hidden = settings.section.hidden = true;
+    if (room.archivedAt || (room.rehearsal && room.publishedAt)) editor.section.hidden = settings.section.hidden = true;
   }
   editor.section.hidden = true;
   editor.section.open = true;
   settings.section.hidden = true;
+  settings.section.open = params.get('editar') === '1';
   show(el('section', { class: 'panel studio' }, el('h1', {}, 'Control de partida'),
     p('Sala ' + code + ' · Presentador ' + presenter), toolbar, roomNote, status,
     el('div', { class: 'studio-grid' }, preview.panel,
@@ -1251,7 +1310,7 @@ function controlScreen(code, presenter) {
   read().then(update, onError);
   watch(async () => ({ version, room: await read() }), result => {
     if (!busy && result.version === version) update(result.room);
-  }, onError, 1000);
+  }, onError, () => roomPollDelay(currentPhase));
   const stop = stopWatching;
   stopWatching = () => { stop(); preview.stop(); editor.dispose(); };
 }
