@@ -1,5 +1,5 @@
 import { roomQr } from './qr.js';
-import { api } from './api.js?v=escena1';
+import { api } from './api.js?v=ensayo1';
 
 const root = document.querySelector('#app');
 const params = new URLSearchParams(location.search);
@@ -362,7 +362,8 @@ async function tvScreen() {
   function update(room) {
     state = room;
     surface.dataset.phase = room.phase;
-    heading.textContent = room.phase === 'lobby' ? 'Bienvenido · ' + (room.title ?? 'El Gran Concurso de Navidad') : (room.title ?? 'El Gran Concurso de Navidad');
+    const title = room.title ?? 'El Gran Concurso de Navidad';
+    heading.textContent = room.rehearsal ? 'Prueba · ' + title : room.phase === 'lobby' ? 'Bienvenido · ' + title : title;
     clock.set(room.remainingMs);
     if (message.textContent) message.textContent = '';
     const snapshot = JSON.stringify([room.phase, room.questionId, room.question, room.votes, room.ranking, room.tie, room.audioOn, room.publishedAt,
@@ -469,8 +470,10 @@ function gameDisplay(room) {
     content.append(el('div', { class: 'answer-grid tv-answers' }, ...letters.map((letter, index) => {
       const percent = total ? Math.round((room.votes?.[letter] ?? 0) * 100 / total) : 0;
       const cell = el('div', { class: 'answer answer-' + letter.toLowerCase() + (question.correct === letter ? ' correct-answer' : '') },
-        el('div', { class: 'tv-option' }, answerMark(letter), el('span', { class: 'tv-letter' }, letter),
-          el('strong', {}, question.options[index])));
+        el('div', { class: 'tv-option' },
+          el('span', { class: 'tv-option-key', 'aria-label': 'Opción ' + letter },
+            answerMark(letter), el('span', { class: 'tv-letter', 'aria-hidden': 'true' }, letter)),
+          el('strong', { class: 'tv-option-text' }, question.options[index])));
       if (room.phase === 'reveal') {
         cell.append(el('progress', { max: '100', value: String(percent), 'aria-label': 'Votos de la opción ' + letter }),
           el('span', {}, (question.correct === letter ? 'Correcta · ' : '') + percent + ' %'));
@@ -589,12 +592,12 @@ function adminDashboard(games, presenter) {
           start.disabled = false;
         }
       });
-      start.disabled = !allReady(room) || room.published !== (room.practice ? 4 : 40);
+      start.disabled = !allReady(room) || !canStartWith(room, room.published);
       if (room.publishedAt) actions.unshift(start);
     }
     if (canDelete(room)) actions.push(button('Borrar sala', () => remove(room), 'danger'));
     return el('article', { class: 'room' }, el('h2', {}, room.title ?? 'Sala ' + room.code),
-      p('Sala ' + room.code + ' · ' + (room.archivedAt ? 'Archivada' : room.phase === 'lobby' ?
+      p((room.rehearsal ? 'Prueba · ' : '') + 'Sala ' + room.code + ' · ' + (room.archivedAt ? 'Archivada' : room.phase === 'lobby' ?
         room.publishedAt ? readySummary(room) : 'Borrador' : phaseLabels[room.phase] ?? room.phase)),
       el('div', { class: 'actions' }, ...actions),
       room.players.length ? el('ul', { class: 'roster' }, ...roster(room.players)) : p('Aún no hay participantes.'));
@@ -637,6 +640,10 @@ function adminDashboard(games, presenter) {
 
 function canDelete(room) {
   return ['lobby', 'final_podium'].includes(room.phase);
+}
+
+function canStartWith(room, questions) {
+  return room.rehearsal ? questions > 0 : questions === (room.practice ? 4 : 40);
 }
 
 function confirmDelete(room) {
@@ -836,7 +843,7 @@ function questionEditor(code, run, onError, onPreview) {
     dispose() { image.dispose(); audio.dispose(); },
     update(room) {
       questions = room.questions;
-      section.hidden = room.phase !== 'lobby' || room.practice;
+      section.hidden = room.phase !== 'lobby' || room.practice || room.rehearsal;
       summary.textContent = questions.filter(q => q.published).length + ' de 40 preguntas listas para jugar';
       if (!initialized) { initialized = true; loadQuestion(); }
       else showSlots();
@@ -868,7 +875,7 @@ function settingsEditor(run, onPreview) {
     run('settings', values());
   });
   return { section, update(room) {
-    section.hidden = room.phase !== 'lobby';
+    section.hidden = room.phase !== 'lobby' || room.rehearsal;
     if (initialized) return;
     initialized = true;
     title.input.value = room.title;
@@ -961,7 +968,7 @@ function tvPreview() {
   }
   function render() {
     if (!room) return;
-    const demo = room.phase === 'lobby' && !room.archivedAt;
+    const demo = room.phase === 'lobby' && !room.archivedAt && !room.rehearsal;
     mode.textContent = demo ? 'Vista previa de TV · Simulación privada' : 'Pantalla de TV';
     options.hidden = !demo;
     title.textContent = (demo ? settings.title : room.title)?.trim() || 'El Gran Concurso de Navidad';
@@ -970,7 +977,8 @@ function tvPreview() {
       stop();
       timer.textContent = room.remainingMs > 0 ? String(Math.ceil(room.remainingMs / 1000)) : '';
       rules.textContent = '';
-      const content = room.phase === 'lobby' ? p('Sala archivada.') : gameDisplay(room);
+      const content = room.phase === 'lobby' ? p(room.rehearsal && !room.archivedAt
+        ? 'Abre la pantalla de TV para mostrar el QR de esta prueba.' : 'Sala archivada.') : gameDisplay(room);
       screen.replaceChildren(content);
       if (room.phase === 'observation' || room.question?.hasImage || room.question?.hasAudio) {
         const media = el('div', { class: 'question-media' });
@@ -1037,6 +1045,7 @@ function tvPreview() {
 function controlScreen(code, presenter) {
   const status = notification();
   const toolbar = el('div', { class: 'actions' });
+  const roomNote = p('', { class: 'room-mode-note' });
   const people = el('div');
   const preview = tvPreview();
   const read = () => api('admin/control', { code, operation: 'state' });
@@ -1074,6 +1083,16 @@ function controlScreen(code, presenter) {
     catch (error) { onError(error); }
     finally { busy = false; }
   }
+  async function publishRehearsal() {
+    if (busy) return;
+    busy = true;
+    version++;
+    try {
+      const rehearsal = await api('admin/rehearsal', { code });
+      location.href = page({ vista: 'control', sala: rehearsal.code });
+    } catch (error) { onError(error); }
+    finally { busy = false; }
+  }
   function update(room) {
     preview.update(room);
     const { remainingMs, ...snapshot } = room;
@@ -1083,18 +1102,32 @@ function controlScreen(code, presenter) {
     status.textContent = '';
     const actions = [link('Volver a salas', page({ vista: 'admin' })),
       link('Abrir pantalla TV', tvUrl(room), 'button secondary')];
+    roomNote.textContent = room.rehearsal
+      ? 'Sala de prueba · Comparte su enlace o QR con los jugadores del ensayo.'
+      : '';
     if (room.phase === 'lobby' && !room.archivedAt) {
       const start = button('Empezar partida', () => run('start'));
-      const complete = room.questions.filter(question => question.published).length === (room.practice ? 4 : 40);
+      const ready = room.questions.filter(question => question.published).length;
+      const complete = canStartWith(room, ready);
       start.disabled = !allReady(room) || !complete;
       if (room.publishedAt) {
         actions.unshift(start);
-        actions.push(button('Volver a borrador', () => run('unpublish'), 'secondary'),
-          link('Enlace de jugadores', page({ sala: code })));
+        actions.push(link('Enlace de jugadores', page({ sala: code })));
+        if (!room.rehearsal) actions.push(button('Volver a borrador', () => run('unpublish'), 'secondary'));
       } else {
-        const publish = button('Publicar sala', () => run('publish'));
-        publish.disabled = !complete;
-        actions.unshift(publish);
+        if (!room.rehearsal) {
+          const publish = button('Publicar sala', () => run('publish'));
+          publish.disabled = !complete;
+          actions.unshift(publish);
+        }
+      }
+      if (!room.rehearsal && !room.practice) {
+        const rehearsal = button('Publicar prueba', publishRehearsal, complete ? 'secondary' : 'primary');
+        rehearsal.disabled = ready === 0;
+        if (complete) actions.push(rehearsal);
+        else actions.unshift(rehearsal);
+        roomNote.textContent = ready ? 'La prueba crea otra sala con las preguntas listas y su propio QR. Puedes seguir editando aquí.'
+          : 'Para publicar una prueba, guarda al menos una pregunta marcada como lista para jugar.';
       }
       if (room.questions.length === 0) actions.push(button('Cargar 4 preguntas de prueba', () => run('practice'), 'secondary'));
     }
@@ -1108,7 +1141,9 @@ function controlScreen(code, presenter) {
       actions.push(button('Recuperar sala', () => run('restore')));
     } else {
       actions.push(button(room.audioOn ? 'Silenciar TV' : 'Activar audio TV', () => run('audio'), 'secondary'));
-      if (['lobby', 'final_podium'].includes(room.phase)) actions.push(button('Archivar sala', () => run('archive'), 'secondary'));
+      if (!room.rehearsal && ['lobby', 'final_podium'].includes(room.phase)) {
+        actions.push(button('Archivar sala', () => run('archive'), 'secondary'));
+      }
     }
     if (canDelete(room)) actions.push(button('Borrar sala', () => remove(room), 'danger'));
     toolbar.replaceChildren(...actions);
@@ -1121,7 +1156,7 @@ function controlScreen(code, presenter) {
   editor.section.open = true;
   settings.section.hidden = true;
   show(el('section', { class: 'panel studio' }, el('h1', {}, 'Control de partida'),
-    p('Sala ' + code + ' · Presentador ' + presenter), toolbar, status,
+    p('Sala ' + code + ' · Presentador ' + presenter), toolbar, roomNote, status,
     el('div', { class: 'studio-grid' }, preview.panel,
       el('aside', { class: 'studio-editor', 'aria-label': 'Configuración de la sala' }, settings.section, editor.section, people))));
   read().then(update, onError);

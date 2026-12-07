@@ -13,6 +13,7 @@ const errorMessages = {
   ADMIN_REQUIRED: 'Esta cuenta no tiene acceso de presentador.',
   PLAYERS_NOT_READY: 'Todos los participantes deben estar conectados y confirmar «Sí».',
   QUESTIONS_INCOMPLETE: 'Publica las 40 preguntas del concurso o carga una partida de prueba.',
+  REHEARSAL_EMPTY: 'Guarda al menos una pregunta marcada como lista para jugar.',
   QUESTIONS_LOCKED: 'El contenido de esta sala está bloqueado.',
   INVALID_QUESTION: 'Revisa la categoría, el enunciado, las cuatro opciones y la respuesta correcta.',
   INVALID_ACTION: 'Esa acción no está disponible en este momento.',
@@ -181,6 +182,8 @@ export async function api(action, input = {}) {
     }
     case 'admin/create':
       return rpc('navidad_create_game', {}, presenterToken());
+    case 'admin/rehearsal':
+      return rpc('navidad_publish_rehearsal', { room_code: roomCode(input.code) }, presenterToken());
     case 'admin/delete':
       return rpc('navidad_delete_game', { room_code: roomCode(input.code), screen_key: input.screenKey }, presenterToken());
     case 'admin/logout':

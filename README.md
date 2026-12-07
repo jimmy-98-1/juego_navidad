@@ -44,3 +44,5 @@ Consulta la documentación de Supabase sobre [claves públicas y privadas](https
 - **Backend.** Aplica las migraciones de `supabase/migrations` en orden en una instalación nueva. Despliega `navidad-tv-media` con su verificación de clave de TV y ajusta el origen de GitHub Pages si cambia el alojamiento. Esta función accede a los archivos privados de la pregunta activa mediante enlaces temporales.
 
 En **Control de partida**, la vista previa de TV refleja el formulario según escribes. Puedes elegir un momento de la partida o ensayar la secuencia con los tiempos de la configuración actual. Desde el panel puedes borrar un borrador, una sala archivada o una partida terminada tras confirmar su nombre y código. El borrado cierra los enlaces y oculta la sala y sus datos en el juego. La base conserva el registro para soporte.
+
+**Publicar prueba** crea otra sala con las preguntas guardadas y marcadas como listas, a partir de una. Tiene su propio enlace y QR. Los invitados pueden entrar y jugar sin afectar al borrador ni ocupar el QR de la portada.
