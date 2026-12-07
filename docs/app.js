@@ -336,6 +336,7 @@ async function tvScreen() {
   const body = el('div');
   const heading = el('h1', {}, 'Bienvenido al Gran Concurso de Navidad');
   const clockLabel = p('', { class: 'live-clock' });
+  const surface = el('section', { class: 'panel tv' }, heading, clockLabel, body);
   const read = () => api('tv', { code, token });
   let previous;
   let audio;
@@ -360,6 +361,7 @@ async function tvScreen() {
   }, 'secondary');
   function update(room) {
     state = room;
+    surface.dataset.phase = room.phase;
     heading.textContent = room.phase === 'lobby' ? 'Bienvenido · ' + (room.title ?? 'El Gran Concurso de Navidad') : (room.title ?? 'El Gran Concurso de Navidad');
     clock.set(room.remainingMs);
     if (message.textContent) message.textContent = '';
@@ -388,8 +390,8 @@ async function tvScreen() {
       }
     }
   }
-  show(el('section', { class: 'panel tv' }, heading,
-    clockLabel, body, enableAudio, message));
+  surface.append(enableAudio, message);
+  show(surface);
   try { update(await read()); }
   catch (error) { message.textContent = explain(error); }
   liveWatch(read, update, error => { message.textContent = explain(error); }, 1000, clock);
