@@ -1,15 +1,16 @@
 import { roomQr } from './qr.js';
-import { api } from './api.js?v=ensayo1';
+import { api } from './api.js?v=resultados1';
 
 const root = document.querySelector('#app');
 const params = new URLSearchParams(location.search);
 const base = new URL('./', location.href).href;
 const letters = ['A', 'B', 'C', 'D'];
+const audioReadSeconds = 5;
 const answerSymbols = { A: '✦', B: '⬢', C: '☀', D: '✿' };
 const categories = ['Cultura general', '¿Cuánto conoces a tu familia?', 'Memoria visual y fotos familiares', 'Música ecuatoriana'];
 const phaseLabels = { lobby: 'Sala de espera', countdown: 'Cuenta atrás', observation: 'Observa la imagen', question_open: 'Pregunta abierta',
   reveal: 'Resultado', ranking: 'Clasificación', category_podium: 'Podio de categoría',
-  final_podium: 'Clasificación final', paused: 'Partida en pausa', tie_pending: 'Desempate pendiente',
+  final_podium: 'Clasificación final', paused: 'Partida en pausa', stopped: 'Prueba detenida', tie_pending: 'Desempate pendiente',
   tie_observation: 'Memoriza los objetos', tie_open: 'Desempate', tie_duel: 'Duelo relámpago', tie_result: 'Resultado del desempate' };
 const avatars = {
   duende: 'Duende', santa: 'Papá Noel', galleta: 'Galleta de jengibre', reno: 'Reno',
@@ -39,6 +40,13 @@ function link(text, href, className = '') {
 function show(content) {
   stopWatching();
   root.replaceChildren(content);
+}
+
+function enterPhase(element) {
+  if (!element.animate || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+  element.getAnimations().forEach(animation => animation.cancel());
+  element.animate([{ opacity: .16, transform: 'translateY(7px)' }, { opacity: 1, transform: 'translateY(0)' }],
+    { duration: 300, easing: 'cubic-bezier(.2,.7,.25,1)' });
 }
 
 function button(text, onClick, className = 'primary') {
@@ -174,6 +182,7 @@ function joined(code, player) {
   const body = el('div');
   const clockLabel = p('', { class: 'live-clock' });
   let snapshot;
+  let visiblePhase;
   let pending = false;
   let version = 0;
   let answerButtons = [];
@@ -191,7 +200,7 @@ function joined(code, player) {
   }
   function update(state) {
     status.textContent = '';
-    const key = JSON.stringify([state.phase, state.ready, state.questionId, state.tieRoundId, state.tieEligible, state.selected]);
+    const key = JSON.stringify([state.phase, state.ready, state.questionId, state.tieRoundId, state.tieEligible, state.selected, state.answerResult]);
     if (snapshot !== key) {
       snapshot = key;
       answerButtons = [];
@@ -207,6 +216,8 @@ function joined(code, player) {
           body.append(el('h2', {}, '¿Estás listo?'), el('div', { class: 'ready-options' }, yes, no),
             p(state.ready ? 'Ya estás listo. Esperando al presentador.' : 'Pulsa Sí cuando estés listo.'));
         }
+      } else if (state.answerResult && ['reveal', 'ranking'].includes(state.phase)) {
+        body.append(playerResult(state.answerResult));
       } else {
         const tieOpen = ['tie_open', 'tie_duel'].includes(state.phase);
         const answering = state.phase === 'question_open' || (tieOpen && state.tieEligible);
@@ -230,6 +241,10 @@ function joined(code, player) {
             phaseLabels[state.phase] ?? 'Esperando al presentador.'));
         }
       }
+      if (visiblePhase !== state.phase) {
+        if (!(visiblePhase === 'reveal' && state.phase === 'ranking' && state.answerResult)) enterPhase(body);
+        visiblePhase = state.phase;
+      }
     }
     clock.set(state.remainingMs);
   }
@@ -240,6 +255,17 @@ function joined(code, player) {
   liveWatch(read, response => {
     if (!pending && version === response.version) update(response.state);
   }, error => { status.textContent = explain(error); }, 900, clock);
+}
+
+function playerResult(result) {
+  const [icon, heading, detail] = {
+    correct: ['✓', '¡Has acertado!', '+' + result.points + ' puntos'],
+    incorrect: ['×', 'Has fallado', '0 puntos en esta pregunta'],
+    unanswered: ['–', 'No respondiste', '0 puntos en esta pregunta']
+  }[result.status] ?? [];
+  return el('div', { class: 'player-result player-result-' + result.status, role: 'status' },
+    el('span', { class: 'player-result-icon', 'aria-hidden': 'true' }, icon),
+    el('h2', {}, heading), p(detail));
 }
 
 function joinForm(code) {
@@ -310,7 +336,7 @@ function joinCard(code) {
     link('Abrir el acceso de jugadores', url.href, 'address'));
   if (!grid) return address;
   const quietZone = 4;
-  const scale = 8;
+  const scale = 16;
   const size = (grid.length + quietZone * 2) * scale;
   const qr = el('canvas', { class: 'join-qr', width: size, height: size,
     role: 'img', 'aria-label': 'Código QR para entrar en la sala ' + code });
@@ -340,6 +366,7 @@ async function tvScreen() {
   const read = () => api('tv', { code, token });
   let previous;
   let audio;
+  const tvClip = el('audio');
   let state;
   const clock = liveClock(clockLabel, seconds => {
     if (!audio || !state?.audioOn || state.phase !== 'countdown' || !seconds) return;
@@ -354,12 +381,15 @@ async function tvScreen() {
   const enableAudio = button('Activar sonido en esta TV', async () => {
     try {
       audio ??= new AudioContext();
-      await audio.resume();
+      const resumed = audio.resume();
+      await unlockAudio(tvClip);
+      await resumed;
       enableAudio.hidden = true;
-      body.querySelector('audio')?.play().catch(() => {});
+      body.querySelector('audio')?.dispatchEvent(new Event('tv-sound-enabled'));
     } catch { message.textContent = 'El navegador no ha permitido activar el sonido.'; }
   }, 'secondary');
   function update(room) {
+    const newPhase = room.phase !== state?.phase || room.questionId !== state?.questionId;
     state = room;
     surface.dataset.phase = room.phase;
     const title = room.title ?? 'El Gran Concurso de Navidad';
@@ -370,6 +400,7 @@ async function tvScreen() {
       room.phase === 'lobby' ? room.players : null]);
     if (snapshot === previous) return;
     previous = snapshot;
+    audioRuns.get(tvClip)?.abort();
     body.querySelector('audio')?.pause();
     if (room.phase === 'lobby') {
       if (room.publishedAt === null) {
@@ -377,19 +408,21 @@ async function tvScreen() {
         return;
       }
       const online = room.players.filter(player => player.online !== false).length;
-      body.replaceChildren(el('div', { class: 'tv-access' }, joinCard(code),
-        el('div', { class: 'room-code' }, p('Código de sala'), el('strong', {}, code))),
-        p(online === 1 ? '1 participante conectado' : online + ' participantes conectados', { class: 'count' }),
-        el('ul', { class: 'roster' }, ...roster(room.players)));
+      body.replaceChildren(el('div', { class: 'tv-access tv-lobby' }, joinCard(code),
+        el('div', { class: 'tv-lobby-side' },
+          el('div', { class: 'room-code' }, p('Código de sala'), el('strong', {}, code)),
+          p(online === 1 ? '1 participante conectado' : online + ' participantes conectados', { class: 'count' }),
+          el('ul', { class: 'roster' }, ...roster(room.players)))));
     } else {
       const screen = gameDisplay(room);
       body.replaceChildren(screen);
-      if (room.phase === 'observation' || room.question?.hasImage || room.question?.hasAudio) {
+      if (shouldShowMedia(room)) {
         const media = el('div', { class: 'question-media' });
         placeMedia(screen, media);
-        showTvMedia(media, room, code, token, Boolean(audio && room.audioOn), message);
+        showTvMedia(media, room, code, token, () => Boolean(audio && room.audioOn), message, tvClip);
       }
     }
+    if (newPhase) enterPhase(body);
   }
   surface.append(enableAudio, message);
   show(surface);
@@ -398,7 +431,7 @@ async function tvScreen() {
   liveWatch(read, update, error => { message.textContent = explain(error); }, 1000, clock);
 }
 
-async function showTvMedia(target, room, code, token, soundAllowed, status) {
+async function showTvMedia(target, room, code, token, soundAllowed, status, clip) {
   const sampleTime = performance.now();
   const question = room.question;
   const elapsed = () => Math.max(0, question.duration - room.remainingMs / 1000 + (performance.now() - sampleTime) / 1000);
@@ -416,29 +449,76 @@ async function showTvMedia(target, room, code, token, soundAllowed, status) {
       }
     }
     if (!files.audio) return;
-    const clip = el('audio', { src: files.audio, controls: '', preload: 'auto', 'aria-label': 'Clip musical de la pregunta' });
-    const start = question.audioStart ?? 0;
-    const limit = Math.min(question.audioSeconds || question.duration, question.duration);
-    const left = (limit - elapsed()) * 1000;
-    if (left <= 0) return;
-    clip.addEventListener('loadedmetadata', () => {
-      if (!target.isConnected) return;
-      const end = Math.min(start + limit, clip.duration);
-      const position = start + elapsed();
-      if (position >= end) return;
-      clip.currentTime = position;
-      if (soundAllowed) clip.play().catch(() => {});
-    }, { once: true });
-    clip.addEventListener('timeupdate', () => { if (clip.currentTime >= start + limit) clip.pause(); });
-    target.append(clip);
-    setTimeout(() => { if (clip.isConnected) { clip.pause(); clip.remove(); } }, left);
+    attachQuestionAudio(target, files.audio, question, elapsed, soundAllowed, true, clip);
   } catch (error) {
     if (target.isConnected) status.textContent = explain(error);
   }
 }
 
+async function unlockAudio(clip) {
+  if (clip.isConnected) {
+    clip.muted = true;
+    const position = clip.currentTime;
+    try { await clip.play(); }
+    finally { clip.pause(); clip.currentTime = position; clip.muted = false; }
+    return;
+  }
+  // A tiny silent PCM WAV unlocks the same media element later used for the questions.
+  const silence = new Uint8Array([
+    82,73,70,70,40,0,0,0,87,65,86,69,102,109,116,32,16,0,0,0,1,0,1,0,64,31,0,0,
+    128,62,0,0,2,0,16,0,100,97,116,97,4,0,0,0,0,0,0,0
+  ]);
+  const url = URL.createObjectURL(new Blob([silence], { type: 'audio/wav' }));
+  clip.src = url;
+  try { await clip.play(); }
+  finally {
+    if (clip.src === url) { clip.pause(); clip.removeAttribute('src'); }
+    URL.revokeObjectURL(url);
+  }
+}
+
+const audioRuns = new WeakMap();
+function attachQuestionAudio(target, url, question, elapsed, soundAllowed, timed = true, clip = el('audio')) {
+  const start = question.audioStart ?? 0;
+  const available = question.duration - audioReadSeconds;
+  const limit = Math.min(question.audioSeconds || available, available);
+  const endsAt = audioReadSeconds + limit;
+  if (limit <= 0 || (timed && elapsed() >= endsAt)) return;
+  audioRuns.get(clip)?.abort();
+  const controller = new AbortController();
+  audioRuns.set(clip, controller);
+  const { signal } = controller;
+  clip.src = url;
+  clip.preload = 'auto';
+  clip.controls = !timed;
+  clip.setAttribute('aria-label', 'Clip musical de la pregunta');
+  const play = () => {
+    const playedFor = elapsed() - audioReadSeconds;
+    if (signal.aborted || !clip.isConnected || !clip.paused || clip.readyState < 1 || playedFor < -.025 ||
+      playedFor >= limit || !soundAllowed()) return;
+    const position = start + Math.max(0, playedFor);
+    if (position >= clip.duration) return;
+    clip.currentTime = position;
+    clip.play().catch(() => { if (clip.isConnected) clip.controls = true; });
+  };
+  clip.addEventListener('loadedmetadata', () => {
+    if (!timed) clip.currentTime = Math.min(start, clip.duration);
+    else play();
+  }, { once: true, signal });
+  clip.addEventListener('timeupdate', () => { if (clip.currentTime >= start + limit) clip.pause(); }, { signal });
+  target.append(clip);
+  if (!timed) return;
+  clip.addEventListener('tv-sound-enabled', play, { signal });
+  setTimeout(play, Math.max(0, (audioReadSeconds - elapsed()) * 1000));
+  setTimeout(() => { if (!signal.aborted && clip.isConnected) { clip.pause(); clip.remove(); } }, (endsAt - elapsed()) * 1000);
+}
+
 function placeMedia(screen, media) {
   screen.insertBefore(media, screen.querySelector('.tv-answers'));
+}
+
+function shouldShowMedia(room) {
+  return room.phase === 'observation' || (room.phase === 'question_open' && (room.question?.hasImage || room.question?.hasAudio));
 }
 
 function rankingBoard(ranking, podium) {
@@ -461,25 +541,18 @@ function rankingBoard(ranking, podium) {
 function gameDisplay(room) {
   const content = el('div', { class: 'game-display' });
   const question = room.question;
+  if (room.phase === 'reveal' && question) return resultsDisplay(question, room.votes);
   if (question) {
     content.append(el('div', { class: 'question-meta' },
       el('span', {}, question.category), el('span', {}, 'Pregunta ' + question.position),
       ...(typeof question.points === 'number' ? [el('span', {}, question.points + ' puntos')] : [])),
       el('h2', { class: 'question-title' }, question.prompt));
-    const total = Object.values(room.votes ?? {}).reduce((sum, count) => sum + count, 0);
-    content.append(el('div', { class: 'answer-grid tv-answers' }, ...letters.map((letter, index) => {
-      const percent = total ? Math.round((room.votes?.[letter] ?? 0) * 100 / total) : 0;
-      const cell = el('div', { class: 'answer answer-' + letter.toLowerCase() + (question.correct === letter ? ' correct-answer' : '') },
+    content.append(el('div', { class: 'answer-grid tv-answers' }, ...letters.map((letter, index) =>
+      el('div', { class: 'answer answer-' + letter.toLowerCase() },
         el('div', { class: 'tv-option' },
           el('span', { class: 'tv-option-key', 'aria-label': 'Opción ' + letter },
             answerMark(letter), el('span', { class: 'tv-letter', 'aria-hidden': 'true' }, letter)),
-          el('strong', { class: 'tv-option-text' }, question.options[index])));
-      if (room.phase === 'reveal') {
-        cell.append(el('progress', { max: '100', value: String(percent), 'aria-label': 'Votos de la opción ' + letter }),
-          el('span', {}, (question.correct === letter ? 'Correcta · ' : '') + percent + ' %'));
-      }
-      return cell;
-    })));
+          el('strong', { class: 'tv-option-text' }, question.options[index]))))));
     return content;
   }
   content.append(el('h2', {}, phaseLabels[room.phase] ?? 'Esperando partida'));
@@ -493,6 +566,25 @@ function gameDisplay(room) {
   }
   if (room.phase === 'tie_pending') content.append(p('El presentador está eligiendo el minijuego.'));
   return content;
+}
+
+function resultsDisplay(question, votes = {}) {
+  const total = letters.reduce((sum, letter) => sum + (votes?.[letter] ?? 0), 0);
+  const countText = count => count === 1 ? '1 voto' : count + ' votos';
+  return el('section', { class: 'round-results', 'aria-label': 'Resultados de la pregunta ' + question.position },
+    p('Pregunta ' + question.position + ' · ' + countText(total) + ' en total', { class: 'results-kicker' }),
+    el('h2', {}, 'Así ha sido la votación'),
+    el('ul', { class: 'vote-chart' }, ...letters.map((letter, index) => {
+      const count = votes?.[letter] ?? 0;
+      const correct = question.correct === letter;
+      return el('li', { class: 'vote-row vote-' + letter.toLowerCase() + (correct ? ' vote-correct' : '') },
+        el('span', { class: 'vote-key', 'aria-label': 'Opción ' + letter }, letter),
+        el('div', { class: 'vote-detail' },
+          el('div', { class: 'vote-label' }, el('strong', {}, question.options[index]),
+            ...(correct ? [el('span', { class: 'correct-tag' }, '✓ Correcta')] : [])),
+          el('progress', { max: String(total || 1), value: String(count), 'aria-label': question.options[index] + ' · ' + countText(count) })),
+        el('strong', { class: 'vote-count' }, countText(count)));
+    })));
 }
 
 function tieBoard(phase, tie) {
@@ -639,7 +731,7 @@ function adminDashboard(games, presenter) {
 }
 
 function canDelete(room) {
-  return ['lobby', 'final_podium'].includes(room.phase);
+  return ['lobby', 'final_podium', 'stopped'].includes(room.phase);
 }
 
 function canStartWith(room, questions) {
@@ -743,14 +835,14 @@ function questionEditor(code, run, onError, onPreview) {
     'La respuesta que da puntos y se marca al revelar el resultado.');
   const duration = numberField('Tiempo para responder', 5, 120, 20,
     'Segundos que tienen los jugadores desde que aparece la pregunta (5–120).');
-  const imageMode = chooser('Visibilidad de la foto', [['full', 'Toda la pregunta y el resultado'], ['timed', 'Desaparece durante la pregunta']],
+  const imageMode = chooser('Visibilidad de la foto', [['full', 'Toda la pregunta'], ['timed', 'Desaparece durante la pregunta']],
     'La foto se muestra en la TV al abrirse la pregunta.');
   const imageTime = numberField('Ocultar la foto después de…', 1, 120, 5,
     'Segundos desde el inicio. La pregunta y las respuestas seguirán en pantalla.');
   const audioFrom = numberField('Inicio del fragmento', 0, 3600, 0,
-    'Posición dentro del archivo. Por ejemplo, 30 empieza en el segundo 30 del audio cuando se abre la pregunta.');
+    'Posición dentro del archivo. Con 30, el fragmento arranca desde el segundo 30 de la grabación. La TV espera 5 segundos desde que aparece la pregunta.');
   const audioMode = chooser('Duración del audio', [['full', 'Hasta cerrar la pregunta'], ['timed', 'Cortar después de unos segundos']],
-    'El audio termina también si se acaba el archivo o se cierra la pregunta.');
+    'El audio se corta al acabarse el archivo o cerrarse la pregunta. Con solo 5 segundos para responder, no queda tiempo de reproducción.');
   const audioLength = numberField('Cortar el audio después de…', 1, 120, 10,
     'Segundos de reproducción desde el inicio del fragmento.');
   const image = mediaField('Foto o imagen', 'image', notifyPreview);
@@ -954,16 +1046,7 @@ function tvPreview() {
         if (playing && question.imageSeconds) setTimeout(() => picture.remove(), left);
         return;
       }
-      const clip = el('audio', { src: url, controls: '', preload: 'metadata', 'aria-label': 'Escuchar el clip de la pregunta' });
-      const start = question.audioStart;
-      const end = start + (question.audioSeconds || question.duration);
-      clip.addEventListener('loadedmetadata', () => {
-        clip.currentTime = Math.min(start + Math.min(questionElapsed(), end - start), clip.duration);
-        if (playing && clip.currentTime < end) clip.play().catch(() => {});
-      });
-      clip.addEventListener('play', () => { if (clip.currentTime < start || clip.currentTime >= end) clip.currentTime = start; });
-      clip.addEventListener('timeupdate', () => { if (clip.currentTime >= end) clip.pause(); });
-      content.append(clip);
+      attachQuestionAudio(content, url, question, questionElapsed, () => true, playing);
     }).catch(() => { if (content.isConnected) content.append(p('No se pudo cargar el archivo en la vista previa.')); });
   }
   function render() {
@@ -980,10 +1063,10 @@ function tvPreview() {
       const content = room.phase === 'lobby' ? p(room.rehearsal && !room.archivedAt
         ? 'Abre la pantalla de TV para mostrar el QR de esta prueba.' : 'Sala archivada.') : gameDisplay(room);
       screen.replaceChildren(content);
-      if (room.phase === 'observation' || room.question?.hasImage || room.question?.hasAudio) {
+      if (shouldShowMedia(room)) {
         const media = el('div', { class: 'question-media' });
         placeMedia(content, media);
-        showTvMedia(media, room, room.code, screenKey, false, rules);
+        showTvMedia(media, room, room.code, screenKey, () => false, rules);
       }
       return;
     }
@@ -999,10 +1082,10 @@ function tvPreview() {
         votes: revealed ? { A: 5, B: 3, C: 1, D: 1 } : null
       });
       if (revealed) rules.textContent = 'El gráfico muestra votos de ejemplo.';
-      if ((question.hasImage && (!revealed || !question.imageSeconds)) || (!revealed && question.hasAudio)) {
+      if (!revealed && (question.hasImage || question.hasAudio)) {
         const media = el('div', { class: 'question-media' });
         placeMedia(content, media);
-        if (question.hasImage && (!revealed || !question.imageSeconds)) selectMedia(media, question.imageSource, 'image');
+        if (question.hasImage) selectMedia(media, question.imageSource, 'image');
         if (question.hasAudio && !revealed) selectMedia(media, question.audioSource, 'audio');
       }
       if (!revealed && question.hasImage && question.imageSeconds) {
@@ -1017,6 +1100,7 @@ function tvPreview() {
     demoStage = stage;
     deadline = performance.now() + seconds(stage) * 1000;
     render();
+    enterPhase(screen);
     if (playing) tick();
   }
   function toggle() {
@@ -1036,7 +1120,7 @@ function tvPreview() {
       room = value;
       screenKey = value.screenKey;
       const key = JSON.stringify([value.phase, value.archivedAt, value.question, value.ranking, value.votes, value.tie]);
-      if (key !== signature) { signature = key; render(); }
+      if (key !== signature) { signature = key; render(); if (value.phase !== 'lobby') enterPhase(screen); }
       if (value.phase !== 'lobby') timer.textContent = value.remainingMs > 0 ? String(Math.ceil(value.remainingMs / 1000)) : '';
     }
   };
@@ -1058,6 +1142,7 @@ function controlScreen(code, presenter) {
     if (busy) return;
     if (operation === 'start' && !window.confirm('¿Empezar la partida de la sala ' + code + '?')) return;
     if (operation === 'archive' && !window.confirm('¿Archivar esta sala? Se cerrará el acceso de nuevos jugadores.')) return;
+    if (operation === 'stop_rehearsal' && !window.confirm('¿Detener esta prueba? La sesión terminará en la TV y los móviles.')) return;
     busy = true;
     version++;
     try {
@@ -1067,6 +1152,7 @@ function controlScreen(code, presenter) {
       if (operation === 'publish') status.textContent = 'Partida publicada. Ya puedes compartir el QR.';
       if (operation === 'archive') status.textContent = 'Sala archivada.';
       if (operation === 'restore') status.textContent = 'Sala recuperada.';
+      if (operation === 'stop_rehearsal') status.textContent = 'Prueba detenida.';
       return true;
     } catch (error) { onError(error); }
     finally { busy = false; }
@@ -1137,6 +1223,9 @@ function controlScreen(code, presenter) {
         button('El objeto desaparecido', () => run('tie_start', { mode: 'missing' })));
     }
     if (room.phase === 'paused') actions.push(button('Reanudar', () => run('resume')));
+    if ((room.rehearsal || room.practice) && !['lobby', 'final_podium', 'stopped'].includes(room.phase)) {
+      actions.push(button('STOP · Detener prueba', () => run('stop_rehearsal'), 'danger'));
+    }
     if (room.archivedAt) {
       actions.push(button('Recuperar sala', () => run('restore')));
     } else {
