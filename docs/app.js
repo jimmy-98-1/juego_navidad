@@ -1,5 +1,5 @@
 import { roomQr } from './qr.js';
-import { api } from './api.js?v=funcion1';
+import { api } from './api.js?v=abeto1';
 
 const root = document.querySelector('#app');
 const params = new URLSearchParams(location.search);
@@ -272,12 +272,16 @@ function joined(code, player) {
           body.append(el('h2', {}, '¿Estás listo?'), el('div', { class: 'ready-options' }, yes, no),
             p(state.ready ? 'Ya estás listo. Esperando al presentador.' : 'Pulsa Sí cuando estés listo.'));
         }
+      } else if (state.phase === 'countdown') {
+        body.append(el('div', { class: 'player-countdown' },
+          el('span', { 'aria-hidden': 'true' }, '✦'), el('h2', {}, 'Prepárate'),
+          p('La primera pregunta aparecerá en la TV.')));
       } else if (state.answerResult && ['reveal', 'ranking'].includes(state.phase)) {
         body.append(playerResult(state.answerResult));
       } else {
         const tieOpen = ['tie_open', 'tie_duel'].includes(state.phase);
         const answering = state.phase === 'question_open' || (tieOpen && state.tieEligible);
-        if (state.phase === 'countdown' || answering) {
+        if (answering) {
           if (tieOpen) body.append(el('h2', {}, phaseLabels[state.phase]), p('Mira las opciones en la televisión.'));
           answerButtons = letters.map(letter => {
             const control = button(letter, () => send(tieOpen ? 'tie-answer' : 'answer',
@@ -286,7 +290,7 @@ function joined(code, player) {
             control.prepend(answerMark(letter));
             control.setAttribute('aria-label', 'Respuesta ' + letter);
             control.setAttribute('aria-pressed', String(state.selected === letter));
-            control.disabled = !answering || state.remainingMs <= 0 || Boolean(state.selected);
+            control.disabled = state.remainingMs <= 0 || Boolean(state.selected);
             return control;
           });
           body.append(p('Mira la TV y elige una respuesta.', { class: 'player-instruction' }),
@@ -413,11 +417,26 @@ function joinCard(code) {
 }
 
 function treeLights(players = [], opening = false) {
-  const ready = players.filter(player => player.ready && player.online !== false);
-  return el('div', { class: 'contest-tree' + (opening ? ' tree-opening' : ''), 'aria-hidden': 'true' },
-    el('span', { class: 'tree-star' }, '✦'), el('span', { class: 'tree-shape' }),
+  const tree = el('div', { class: 'contest-tree' + (opening ? ' tree-opening' : ''), 'aria-hidden': 'true' },
+    el('img', { class: 'tree-art', src: './assets/abeto-del-concurso.webp', alt: '', decoding: 'async', width: '640', height: '800' }),
+    el('span', { class: 'tree-star' }, '✦'),
     el('div', { class: 'tree-lights' }, ...Array.from({ length: 12 }, (_, i) =>
-      el('span', { class: ready[i] ? 'tree-light lit' : 'tree-light' }, ...(ready[i] ? [emoji(ready[i].avatar)] : [])))));
+      el('span', { class: 'tree-light tree-light-' + (i + 1) }))));
+  paintTreeLights(tree, players);
+  return tree;
+}
+
+function paintTreeLights(tree, players) {
+  const ready = players.filter(player => player.ready && player.online !== false);
+  const lights = tree.querySelector('.tree-lights').children;
+  for (let i = 0; i < lights.length; i++) {
+    const light = lights[i];
+    const avatar = ready[i]?.avatar ?? '';
+    if ((light.dataset.avatar ?? '') === avatar) continue;
+    light.dataset.avatar = avatar;
+    light.classList.toggle('lit', Boolean(avatar));
+    light.replaceChildren(...(avatar ? [emoji(avatar)] : []));
+  }
 }
 
 function ringChime(audio, frequency, volume) {
@@ -449,8 +468,8 @@ async function tvScreen() {
   const lobbyCount = p('', { class: 'count' });
   const lobbyRoster = el('ul', { class: 'roster' });
   const lobbyReady = el('progress', { max: '1', value: '0', 'aria-label': 'Participantes listos' });
-  const lobbyTree = el('div', { class: 'tv-tree-lights' });
   let lobbyScreen;
+  let lobbyTree;
   let ornaments;
   const read = () => api('tv', { code, token });
   let previous;
@@ -491,9 +510,14 @@ async function tvScreen() {
         return;
       }
       const online = room.players.filter(player => player.online !== false).length;
-      lobbyScreen ??= el('div', { class: 'tv-access tv-lobby' }, joinCard(code),
-        el('div', { class: 'tv-lobby-side' },
-          el('div', { class: 'room-code' }, p('Código de sala'), el('strong', {}, code)), lobbyCount, lobbyReady, lobbyTree, lobbyRoster));
+      if (!lobbyScreen) {
+        lobbyTree = treeLights();
+        lobbyScreen = el('div', { class: 'tv-access tv-lobby' },
+          el('div', { class: 'tv-lobby-join' }, joinCard(code),
+            el('div', { class: 'room-code' }, p('Código de sala'), el('strong', {}, code))),
+          el('div', { class: 'tv-lobby-side' }, lobbyTree),
+          el('section', { class: 'tv-lobby-ready', 'aria-label': 'Jugadores listos' }, lobbyCount, lobbyReady, lobbyRoster));
+      }
       const ready = room.players.filter(player => player.ready && player.online !== false).length;
       lobbyCount.textContent = online ? ready + ' de ' + online + ' listos' : 'Esperando a los jugadores';
       lobbyReady.max = online || 1;
@@ -502,7 +526,7 @@ async function tvScreen() {
       const lights = room.players.filter(player => player.ready && player.online !== false).map(player => player.avatar).join(',');
       if (ornaments !== lights) {
         ornaments = lights;
-        lobbyTree.replaceChildren(treeLights(room.players));
+        paintTreeLights(lobbyTree, room.players);
       }
       lobbyRoster.replaceChildren(...roster(room.players));
       if (!lobbyScreen.isConnected) body.replaceChildren(lobbyScreen);
